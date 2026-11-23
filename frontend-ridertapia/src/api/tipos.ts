@@ -112,6 +112,7 @@ export interface HistorialEstadoApi {
   estadoAnterior: EstadoPedido | null;
   estadoNuevo: EstadoPedido;
   fechaCambio: string;
+  idEmpleado: number | null;
   nota: string | null;
   pedido: { idPedido: number };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diaLocal, fechaCorta, fechaRelativa, formatoCLP, iniciales, slugify } from './formato';
+import { coincideBusqueda, diaLocal, fechaCorta, fechaRelativa, formatoCLP, iniciales, normalizar, slugify } from './formato';
 
 describe('HU-28 Precios y textos en formato chileno', () => {
   it('HU-28 CA1: el precio se muestra en pesos chilenos con punto de miles', () => {
@@ -43,5 +43,17 @@ describe('HU-3 / HU-21 Datos de cuenta y fechas', () => {
 
   it('HU-21 CA1: fechaRelativa muestra día y mes para fechas antiguas', () => {
     expect(fechaRelativa('2025-03-05T12:00:00')).toMatch(/^0?5[-/.]0?3$/);
+  });
+});
+
+describe('HU-27 Buscar productos', () => {
+  it('HU-27 CA1: la búsqueda no distingue mayúsculas ni tildes', () => {
+    expect(normalizar(' Neumático ')).toBe('neumatico');
+    expect(coincideBusqueda('NEUMATICO', ['Neumático Maxxis Minion'])).toBe(true);
+  });
+
+  it('HU-27 CA1: cada palabra debe aparecer en algún campo', () => {
+    expect(coincideBusqueda('casco fox', ['Casco Speedframe', 'Fox'])).toBe(true);
+    expect(coincideBusqueda('casco bell', ['Casco Speedframe', 'Fox'])).toBe(false);
   });
 });

@@ -1,6 +1,8 @@
 import PedidoService from './pedido.service';
 import AuthService, { guardarEstadosCuenta, leerEstadosCuenta, type CambiosPerfil, type ResultadoAuth } from './auth.service';
-import { esVenta } from '../utils/estadosPedido';
+import { esVenta, estaAbierto } from '../utils/estadosPedido';
+import { leerSesion, responsableActual } from './sesion';
+import type { Rol } from '../models/Usuario';
 import { USAR_API } from '../api/cliente';
 import { cambiarEstadoCuenta, cambiosDeEstado } from '../api/auth.api';
 import { formatearRut } from '../utils/validaciones';
@@ -17,14 +19,17 @@ export interface ClienteResumen {
   pedidos: number;
   total: number;
   tipo: 'registrado' | 'invitado';
+  rol: Rol;
   ultima: string; // fecha del ultimo pedido o del registro
   activo: boolean;
+  enCurso: string[]; // numeros de pedidos sin retirar
 }
 
 export interface AccionCliente {
   accion: string;
   nombre: string;
   fecha: string;
+  usuario?: string; // quien hizo la accion
 }
 
 const leerRegistro = (): AccionCliente[] => {
@@ -37,7 +42,7 @@ const leerRegistro = (): AccionCliente[] => {
 };
 
 const agregarRegistro = (accion: string, nombre: string): void => {
-  const registro = [{ accion, nombre, fecha: new Date().toISOString() }, ...leerRegistro()];
+  const registro = [{ accion, nombre, fecha: new Date().toISOString(), usuario: responsableActual() }, ...leerRegistro()];
   try {
     localStorage.setItem(CLAVE_REGISTRO, JSON.stringify(registro.slice(0, MAXIMO_REGISTRO)));
   } catch {
@@ -57,24 +62,29 @@ export const ClienteService = {
       const comprador = p.cliente;
       if (!comprador?.email) continue;
       const email = comprador.email.toLowerCase();
-      const c: ClienteResumen = mapa.get(email) ?? { email, nombre: '', rut: '', telefono: '', pedidos: 0, total: 0, tipo: 'invitado', ultima: '', activo: true };
+      const c: ClienteResumen = mapa.get(email) ?? { email, nombre: '', rut: '', telefono: '', pedidos: 0, total: 0, tipo: 'invitado', rol: 'CLIENTE', ultima: '', activo: true, enCurso: [] };
       c.nombre = `${comprador.nombre} ${comprador.apellido}`;
       if (comprador.rut) c.rut = comprador.rut;
       c.telefono = comprador.telefono;
       c.pedidos++;
       c.total += p.total;
+      if (estaAbierto(p)) c.enCurso.push(p.numero);
       if (p.rutCliente) c.tipo = 'registrado';
       if (p.fechaCreacion > c.ultima) c.ultima = p.fechaCreacion;
       mapa.set(email, c);
     }
 
-    // Cuentas registradas (aunque aun no hayan comprado); su nombre actual manda
-    for (const cuenta of (await AuthService.listar()).filter((s) => s.rol === 'CLIENTE')) {
-      const c: ClienteResumen = mapa.get(cuenta.emailCliente) ?? { email: cuenta.emailCliente, nombre: '', rut: '', telefono: '', pedidos: 0, total: 0, tipo: 'registrado', ultima: cuenta.fechaCreacion ?? '', activo: true };
+    // Cuentas registradas (aunque aun no hayan comprado); su nombre actual manda.
+    // El admin con sesion no aparece: no se edita a si mismo
+    const sesion = leerSesion();
+    const propia = sesion?.rol === 'ADMIN' ? sesion.emailCliente : undefined;
+    for (const cuenta of (await AuthService.listar()).filter((s) => s.emailCliente !== propia)) {
+      const c: ClienteResumen = mapa.get(cuenta.emailCliente) ?? { email: cuenta.emailCliente, nombre: '', rut: '', telefono: '', pedidos: 0, total: 0, tipo: 'registrado', rol: cuenta.rol, ultima: cuenta.fechaCreacion ?? '', activo: true, enCurso: [] };
       c.nombre = `${cuenta.nombre} ${cuenta.apellido}`;
       c.rut = cuenta.rutUsuario;
       if (cuenta.telefono) c.telefono = cuenta.telefono;
       c.tipo = 'registrado';
+      c.rol = cuenta.rol;
       mapa.set(cuenta.emailCliente, c);
       if (cuenta.activo === false) inactivas.add(cuenta.emailCliente);
     }

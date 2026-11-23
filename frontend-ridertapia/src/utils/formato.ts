@@ -10,6 +10,16 @@ export const slugify = (texto: string): string =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 60) || 'item';
 
+// Minusculas y sin tildes, para comparar busquedas
+export const normalizar = (texto: string): string =>
+  texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+// Cada palabra buscada debe aparecer en alguno de los campos
+export const coincideBusqueda = (busqueda: string, campos: string[]): boolean => {
+  const texto = normalizar(campos.join(' '));
+  return normalizar(busqueda).split(/\s+/).filter(Boolean).every((palabra) => texto.includes(palabra));
+};
+
 // "Camila" + "Rojas" queda "CR"
 export const iniciales = (nombre: string, apellido: string): string =>
   ((nombre[0] ?? '') + (apellido[0] ?? '')).toUpperCase();

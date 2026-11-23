@@ -158,6 +158,11 @@ const Navbar = ({ cantidadCarrito }: NavbarProps) => {
                   <NavLink className="nav-link" to={enlace.ruta}>{enlace.texto}</NavLink>
                 </li>
               ))}
+              <li className="nav-item ms-xl-2">
+                <NavLink className="nav-link" to="/buscar" title="Buscar productos" aria-label="Buscar productos">
+                  <i className="bi bi-search"></i><span className="d-xl-none ms-2">Buscar</span>
+                </NavLink>
+              </li>
             </ul>
             <div className="d-flex align-items-center mt-3 mt-xl-0">
               <div className="nav-icons d-flex align-items-center">

@@ -80,7 +80,8 @@ describe('HU-5 / HU-21 Listado de clientes', () => {
       crearPedido({ idPedido: 1, fechaCreacion: '2026-01-01T12:00:00', cliente: INVITADO, rutCliente: null }),
       crearPedido({ idPedido: 2, fechaCreacion: '2026-05-01T12:00:00', cliente: COMPRADOR })
     ]);
-    expect((await ClienteService.listar()).map((c) => c.email)).toEqual(['camila@correo.cl', 'ivo@correo.cl']);
+    const clientes = (await ClienteService.listar()).filter((c) => c.rol === 'CLIENTE');
+    expect(clientes.map((c) => c.email)).toEqual(['camila@correo.cl', 'ivo@correo.cl']);
   });
 });
 
@@ -99,5 +100,27 @@ describe('HU-3 Editar datos del cliente desde el panel', () => {
     const resultado = await ClienteService.actualizar('nadie@correo.cl', { nombre: 'Nadie' });
     expect(resultado).toMatchObject({ ok: false });
     expect(await ClienteService.registro()).toHaveLength(0);
+  });
+});
+
+describe('HU-5 Avisos al desactivar y roles', () => {
+  it('HU-5 CA1: cuenta los pedidos que siguen en curso', async () => {
+    listarPedidos.mockResolvedValue([
+      crearPedido({ idPedido: 1, numero: 'RT-1', estado: 'EN_PREPARACION', cliente: INVITADO, rutCliente: null }),
+      crearPedido({ idPedido: 2, numero: 'RT-2', estado: 'RETIRADO', cliente: INVITADO, rutCliente: null })
+    ]);
+    const [ivo] = await ClienteService.listar();
+    expect(ivo.enCurso).toEqual(['RT-1']);
+  });
+
+  it('HU-5 CA1: las cuentas de administrador aparecen con su rol', async () => {
+    const admin = (await ClienteService.listar()).find((c) => c.email === 'admin@ridertapia.cl');
+    expect(admin?.rol).toBe('ADMIN');
+  });
+
+  it('HU-5 CA1: el registro de acciones guarda quién la hizo', async () => {
+    await AuthService.registrar({ nombre: 'Camila', apellido: 'Rojas', rutUsuario: '12.345.678-5', emailCliente: 'camila@correo.cl', password: 'secreto1' });
+    await ClienteService.cambiarEstado('otra@correo.cl', 'Otra Persona', false);
+    expect((await ClienteService.registro())[0].usuario).toBe('Camila Rojas');
   });
 });

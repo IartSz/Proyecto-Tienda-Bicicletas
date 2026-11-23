@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  calcularDV, errorCvv, errorEmail, errorNombre, errorRut, errorTarjeta, errorTelefono, errorVencimiento,
-  formatearCvv, formatearRut, formatearTarjeta, formatearVencimiento, limpiarNombre, limpiarRut, validarRut
+  calcularDV, capitalizar, errorCvv, errorEmail, errorNombre, errorRut, errorTarjeta, errorTelefono, errorVencimiento,
+  formatearCvv, formatearRut, formatearTarjeta, formatearTelefono, formatearVencimiento, limpiarNombre, limpiarRut, validarRut
 } from './validaciones';
 
 describe('HU-1 Registro de cliente (datos del formulario)', () => {
@@ -125,5 +125,19 @@ describe('HU-19 Realizar pago en línea (datos de tarjeta)', () => {
     expect(formatearTarjeta('4111-1111abc')).toBe('4111 1111');
     expect(formatearVencimiento('1228')).toBe('12/28');
     expect(formatearCvv('12a34')).toBe('123');
+  });
+});
+
+describe('HU-3 Formato automático de los datos del cliente', () => {
+  it('HU-3 CA1: el teléfono queda como +56 9 1234 5678 mientras se escribe', () => {
+    expect(formatearTelefono('912345678')).toBe('+56 9 1234 5678');
+    expect(formatearTelefono('+56912345678')).toBe('+56 9 1234 5678');
+    expect(formatearTelefono('9123')).toBe('+56 9 123');
+    expect(formatearTelefono('')).toBe('');
+  });
+
+  it('HU-3 CA1: nombres y apellidos parten con mayúscula', () => {
+    expect(capitalizar('camila andrea')).toBe('Camila Andrea');
+    expect(capitalizar('ñuñoa')).toBe('Ñuñoa');
   });
 });

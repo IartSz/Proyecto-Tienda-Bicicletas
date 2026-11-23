@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import ProductTable from '../../components/admin/ProductTable';
 import useProductos from '../../hooks/useProductos';
 import useCategorias from '../../hooks/useCategorias';
@@ -30,7 +30,13 @@ const Productos = () => {
   const { productos, loading, error, recargar } = useProductos();
   const { categorias } = useCategorias();
   const CATEGORIAS = categoriasConProductos(categorias);
-  const [filtros, setFiltros] = useState<Filtros>(filtrosIniciales);
+  const [params] = useSearchParams();
+  // Desde Resumen o el buscador llegan ?buscar= y ?stock=
+  const [filtros, setFiltros] = useState<Filtros>({
+    ...filtrosIniciales,
+    buscar: params.get('buscar') ?? '',
+    stock: (params.get('stock') as EstadoStock | null) ?? ''
+  });
   const [pagina, setPagina] = useState<number>(1);
   const [aviso, setAviso] = useState<Aviso | null>(null);
 

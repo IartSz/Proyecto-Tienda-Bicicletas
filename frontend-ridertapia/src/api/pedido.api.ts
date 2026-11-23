@@ -5,10 +5,12 @@ import ProductoService from '../services/producto.service';
 import InventarioService from '../services/inventario.service';
 import type { ServicioPedidos } from '../services/pedido.service';
 import { formatearRut, rutApi } from '../utils/validaciones';
+import { idEmpleadoActual, responsableActual } from '../services/sesion';
 import apiClient from './cliente';
 import { obtenerLista } from './hal';
 import { eliminarPagos, mediosDePago, registrarPago, sincronizarPago } from './pago.api';
 import { cerrarCarrito } from './carrito.api';
+import { nombreEmpleado } from './auth.api';
 import type {
   CanalVentaApi, ClienteApi, DatosVisitanteApi, DetallePedidoApi, HistorialEstadoApi, NotificacionApi, PedidoApi, UsuarioApi
 } from './tipos';
@@ -112,7 +114,7 @@ const listar = async (): Promise<Pedido[]> => {
       historial: historial
         .filter((h) => h.pedido.idPedido === p.idPedido)
         .sort((a, b) => a.fechaCambio.localeCompare(b.fechaCambio))
-        .map((h) => ({ estado: h.estadoNuevo, fecha: h.fechaCambio, nota: h.nota ?? '' })),
+        .map((h) => ({ estado: h.estadoNuevo, fecha: h.fechaCambio, nota: h.nota ?? '', usuario: nombreEmpleado(h.idEmpleado, usuarios, clientes) })),
       novedad: avisos.some((a) => a.pedido.idPedido === p.idPedido && a.tipo === TIPO_AVISO && !a.enviada)
     };
   });
@@ -124,13 +126,14 @@ const obtener = async (id: number): Promise<Pedido> => {
   return pedido;
 };
 
-const registrarEstado = async (idPedido: number, anterior: EstadoPedido | null, nuevo: EstadoPedido, nota: string): Promise<void> => {
+// idEmpleado null: lo hizo el cliente al comprar
+const registrarEstado = async (idPedido: number, anterior: EstadoPedido | null, nuevo: EstadoPedido, nota: string, idEmpleado: number | null): Promise<void> => {
   await apiClient.post('/historial-estados', {
     // El backend no acepta null: el primer registro repite el estado
     estadoAnterior: anterior ?? nuevo,
     estadoNuevo: nuevo,
     fechaCambio: ahora(),
-    idEmpleado: null,
+    idEmpleado,
     nota: nota || null,
     pedido: { idPedido }
   });
@@ -194,7 +197,7 @@ export const PedidoApiService: ServicioPedidos = {
         pedido: { idPedido }
       });
     }
-    await registrarEstado(idPedido, null, pedido.estado, pedido.historial?.[0]?.nota ?? '');
+    await registrarEstado(idPedido, null, pedido.estado, pedido.historial?.[0]?.nota ?? '', null);
     if (pedido.medioPago) await registrarPago(idPedido, pedido.medioPago, pedido.total, pedido.ultimosDigitosTarjeta);
 
     for (const [idProducto, cantidad] of unidadesPorProducto(items)) {
@@ -213,7 +216,7 @@ export const PedidoApiService: ServicioPedidos = {
     const { data: actual } = await apiClient.get<PedidoApi>(`/pedidos/${id}`);
     const visitante = actual.datosVisitante ? { idDatosVisitante: actual.datosVisitante.idDatosVisitante } : null;
     await apiClient.put(`/pedidos/${id}`, cuerpoPedido(pedido, visitante));
-    if (actual.estado !== pedido.estado) await registrarEstado(id, actual.estado, pedido.estado, '');
+    if (actual.estado !== pedido.estado) await registrarEstado(id, actual.estado, pedido.estado, '', idEmpleadoActual());
     // novedad false: el cliente ya vio los cambios
     if (pedido.novedad === false) await marcarAvisosVistos(id);
     return obtener(id);
@@ -235,13 +238,13 @@ export const PedidoApiService: ServicioPedidos = {
       estado,
       motivoAnulacion: devuelve ? (texto || null) : pedido.motivoAnulacion
     }, await visitanteDe(id)));
-    await registrarEstado(id, pedido.estado, estado, texto);
+    await registrarEstado(id, pedido.estado, estado, texto, idEmpleadoActual());
     await avisarCliente(pedido);
     await sincronizarPago(id, pedido.medioPago, estado);
 
     if (devuelve) {
       for (const [idProducto, cantidad] of unidadesPorProducto(pedido.items ?? [])) {
-        await InventarioService.mover(idProducto, 'AJUSTE', cantidad, 'admin', `Cancelación pedido ${pedido.numero}`);
+        await InventarioService.mover(idProducto, 'AJUSTE', cantidad, responsableActual(), `Cancelación pedido ${pedido.numero}`);
       }
     }
     return obtener(id);

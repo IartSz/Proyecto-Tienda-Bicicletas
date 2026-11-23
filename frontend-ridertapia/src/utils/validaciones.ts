@@ -66,6 +66,10 @@ export const errorNombre = (valor: string, campo: string): string => {
 export const limpiarNombre = (valor: string): string =>
   valor.replace(new RegExp(`[^${LETRAS} ]`, 'g'), '').replace(/ {2,}/g, ' ').replace(/^ /, '');
 
+// "camila andrea" queda "Camila Andrea"
+export const capitalizar = (valor: string): string =>
+  valor.replace(/(^|\s)(\S)/g, (_, espacio: string, letra: string) => espacio + letra.toUpperCase());
+
 /* Contacto */
 
 export const errorEmail = (email: string): string => {
@@ -80,6 +84,15 @@ export const errorTelefono = (telefono: string): string => {
   if (!v) return 'Ingresa tu teléfono.';
   if (!/^\+?56\s?9\s?\d{4}\s?\d{4}$|^9\s?\d{4}\s?\d{4}$/.test(v)) return 'Formato: +56 9 1234 5678';
   return '';
+};
+
+// "912345678" queda "+56 9 1234 5678" mientras se escribe
+export const formatearTelefono = (telefono: string): string => {
+  let d = telefono.replace(/\D/g, '');
+  if (d.startsWith('56')) d = d.slice(2);
+  d = d.slice(0, 9);
+  if (!d) return '';
+  return ['+56', d.slice(0, 1), d.slice(1, 5), d.slice(5, 9)].filter(Boolean).join(' ');
 };
 
 // Sin espacios ni guiones, como lo pide el backend

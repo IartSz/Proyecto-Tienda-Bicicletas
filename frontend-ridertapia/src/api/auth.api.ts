@@ -2,7 +2,7 @@ import axios from 'axios';
 import type { Rol, Sesion } from '../models/Usuario';
 import type { CampoAuth, ErrorAuth, ServicioAuth } from '../services/auth.service';
 import { borrarSesion, guardarSesion, leerSesion } from '../services/sesion';
-import { CLAVE_MINIMA, formatearRut, rutApi, telefonoApi } from '../utils/validaciones';
+import { CLAVE_MINIMA, formatearRut, limpiarRut, rutApi, telefonoApi } from '../utils/validaciones';
 import apiClient from './cliente';
 import { obtenerLista } from './hal';
 import type { CambioEstadoApi, ClienteApi, UsuarioApi } from './tipos';
@@ -152,12 +152,17 @@ const AuthApiService: ServicioAuth = {
       return falla('rutUsuario', 'El RUT de la cuenta no se puede cambiar.');
     }
 
-    // El correo es de la cuenta (ms-usuario)
+    // Correo y rol son de la cuenta (ms-usuario)
     let usuario = u;
-    const nuevoEmail = cambios.emailCliente?.trim().toLowerCase();
-    if (nuevoEmail && nuevoEmail !== u.emailCliente) {
+    const nuevoEmail = cambios.emailCliente?.trim().toLowerCase() || u.emailCliente;
+    const nuevoRol = cambios.rol ?? u.rol;
+    if (nuevoEmail !== u.emailCliente || nuevoRol !== u.rol) {
+      if (u.rol === 'ADMIN' && nuevoRol !== 'ADMIN') {
+        const admins = (await obtenerLista<UsuarioApi>('/usuarios')).filter((x) => x.rol === 'ADMIN');
+        if (admins.length <= 1) return falla('rol', 'Debe quedar al menos un administrador.');
+      }
       try {
-        const { data } = await apiClient.put<UsuarioApi>(`/usuarios/${u.rutUsuario}`, { emailCliente: nuevoEmail });
+        const { data } = await apiClient.put<UsuarioApi>(`/usuarios/${u.rutUsuario}`, { emailCliente: nuevoEmail, rol: nuevoRol });
         usuario = data;
       } catch (err) {
         if (estadoHttp(err) === 409) return falla('emailCliente', 'Ya existe una cuenta con ese correo.');
@@ -194,6 +199,15 @@ const AuthApiService: ServicioAuth = {
 };
 
 /* Panel: estado de las cuentas */
+
+// idEmpleado = RUT sin DV; sin id lo hizo el sistema
+export const nombreEmpleado = (id: number | null | undefined, usuarios: UsuarioApi[], clientes: ClienteApi[]): string | undefined => {
+  if (!id) return undefined;
+  const u = usuarios.find((x) => limpiarRut(x.rutUsuario).slice(0, -1) === String(id));
+  if (!u) return `Usuario ${id}`;
+  const c = clientes.find((x) => x.rutUsuario === u.rutUsuario);
+  return c ? `${c.nombre} ${c.apellido}`.trim() : u.emailCliente;
+};
 
 export const cambiarEstadoCuenta = async (rut: string, activo: boolean): Promise<void> => {
   await apiClient.patch(`/usuarios/${rutApi(rut)}/estado`, { activo });

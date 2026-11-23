@@ -33,6 +33,7 @@ export interface CambioEstado {
     estado: EstadoPedido;
     fecha: string;
     nota: string;
+    usuario?: string; // quien hizo el cambio
 }
 
 export interface Pedido {

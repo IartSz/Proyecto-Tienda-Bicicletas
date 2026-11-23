@@ -1,6 +1,7 @@
 import type { DatosComprador, EstadoPedido, MedioPago, Pedido, PedidoPayload } from '../models/Pedido';
 import type { ItemCarrito } from '../models/ItemCarrito';
 import InventarioService from './inventario.service';
+import { responsableActual } from './sesion';
 import { calcularTotales } from './carrito.service';
 import { USAR_API } from '../api/cliente';
 import PedidoApiService from '../api/pedido.api';
@@ -128,7 +129,7 @@ const PedidoLocalService: ServicioPedidos = {
       estado,
       novedad: true, // el cliente lo ve en Mis pedidos
       motivoAnulacion: devuelve ? (texto || null) : pedido.motivoAnulacion,
-      historial: [...(pedido.historial ?? []), { estado, fecha: new Date().toISOString(), nota: texto }]
+      historial: [...(pedido.historial ?? []), { estado, fecha: new Date().toISOString(), nota: texto, usuario: responsableActual() }]
     };
     lista[indice] = actualizado;
     guardar(lista);
@@ -136,7 +137,7 @@ const PedidoLocalService: ServicioPedidos = {
     // Los pedidos de ejemplo no descontaron stock
     if (devuelve && !pedido.demo) {
       for (const item of pedido.items ?? []) {
-        await InventarioService.mover(item.idProducto, 'AJUSTE', item.cantidad, 'admin', `Cancelación pedido ${pedido.numero}`);
+        await InventarioService.mover(item.idProducto, 'AJUSTE', item.cantidad, responsableActual(), `Cancelación pedido ${pedido.numero}`);
       }
     }
     return actualizado;

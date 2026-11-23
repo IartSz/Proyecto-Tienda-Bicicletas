@@ -4,6 +4,8 @@ import AdminLayout from './layouts/AdminLayout';
 import Home from './pages/Home';
 import Categoria from './pages/Categoria';
 import Ofertas from './pages/Ofertas';
+import Busqueda from './pages/Busqueda';
+import BusquedaAdmin from './pages/admin/Busqueda';
 import Productos from './pages/admin/Productos';
 import Resumen from './pages/admin/Resumen';
 import PedidosAdmin from './pages/admin/Pedidos';
@@ -42,6 +44,7 @@ const App = () => {
             <Route path="/" element={<Home />} />
             <Route path="/categoria/:slug" element={<Categoria />} />
             <Route path="/ofertas" element={<Ofertas />} />
+            <Route path="/buscar" element={<Busqueda />} />
             <Route path="/producto/:id" element={<ProductoDetalle />} />
             <Route path="/carrito" element={<Carrito />} />
             <Route path="/checkout" element={<Checkout />} />
@@ -64,6 +67,7 @@ const App = () => {
               <Route path="categorias" element={<Categorias />} />
               <Route path="clientes" element={<Clientes />} />
               <Route path="reportes" element={<Reportes />} />
+              <Route path="buscar" element={<BusquedaAdmin />} />
               <Route path="*" element={<NotFound ruta="/admin" texto="Volver al panel" />} />
             </Route>
           </Route>

@@ -80,8 +80,18 @@ describe('AuthApiService (modo backend)', () => {
 
     const resultado = await AuthApiService.actualizarPerfil(USUARIO.emailCliente, { emailCliente: 'Nueva@Correo.cl' });
 
-    expect(put).toHaveBeenCalledWith('/usuarios/12345678-5', { emailCliente: 'nueva@correo.cl' });
+    expect(put).toHaveBeenCalledWith('/usuarios/12345678-5', { emailCliente: 'nueva@correo.cl', rol: 'CLIENTE' });
     expect(resultado).toMatchObject({ ok: true, sesion: { emailCliente: 'nueva@correo.cl' } });
+  });
+
+  it('actualizarPerfil: cambiar el rol se guarda en ms-usuario con el correo actual', async () => {
+    get.mockImplementation(async (url: string) => ({ data: url.startsWith('/clientes') ? CLIENTE : USUARIO }));
+    put.mockImplementation(async (url: string) => ({ data: url.startsWith('/usuarios') ? { ...USUARIO, rol: 'ADMIN' } : CLIENTE }));
+
+    const resultado = await AuthApiService.actualizarPerfil(USUARIO.emailCliente, { rol: 'ADMIN' });
+
+    expect(put).toHaveBeenCalledWith('/usuarios/12345678-5', { emailCliente: 'camila@correo.cl', rol: 'ADMIN' });
+    expect(resultado).toMatchObject({ ok: true, sesion: { rol: 'ADMIN' } });
   });
 
   it('actualizarPerfil: un correo ya usado (409) se informa en el campo correo', async () => {

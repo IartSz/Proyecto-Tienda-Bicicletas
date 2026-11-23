@@ -35,7 +35,12 @@ const Pedidos = () => {
   const { pedidos, loading, error } = usePedidos();
   const { aviso, mostrar: avisar } = useAviso();
   const modal = useModal('modalPedido');
-  const [filtros, setFiltros] = useState<Filtros>(filtrosIniciales);
+  // Desde Resumen o el buscador llegan ?buscar= y ?estado=
+  const [filtros, setFiltros] = useState<Filtros>({
+    ...filtrosIniciales,
+    buscar: params.get('buscar') ?? '',
+    estado: (params.get('estado') as FiltroEstado | null) ?? ''
+  });
   const [pagina, setPagina] = useState<number>(1);
   const [numeroActual, setNumeroActual] = useState<string | null>(params.get('ver'));
   const [estadoNuevo, setEstadoNuevo] = useState<EstadoPedido | ''>('');
@@ -303,7 +308,7 @@ const Pedidos = () => {
                         {[...(actual.historial ?? [])].reverse().map((h, i) => (
                           <li key={`${h.fecha}-${i}`}>
                             <strong><i className={`bi ${ESTADOS_PEDIDO[h.estado].icono} me-1`}></i>{ESTADOS_PEDIDO[h.estado].etiqueta}</strong>{h.nota && ` · ${h.nota}`}
-                            <span className="sub">{fechaCorta(h.fecha)}</span>
+                            <span className="sub">{fechaCorta(h.fecha)}{h.usuario && ` · ${h.usuario}`}</span>
                           </li>
                         ))}
                       </ul>

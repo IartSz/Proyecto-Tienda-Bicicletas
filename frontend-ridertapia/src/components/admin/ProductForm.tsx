@@ -4,10 +4,11 @@ import type { Categoria } from '../../models/Categoria';
 import type { EspecificacionTecnica, Marca, Producto, ProductoPayload, Variantes } from '../../models/Producto';
 import ProductoService, { TIPOS_IMAGEN, errorImagen as validarImagen } from '../../services/producto.service';
 import MovimientoService from '../../services/movimiento.service';
+import { responsableActual } from '../../services/sesion';
 import useCategorias from '../../hooks/useCategorias';
 import { categoriasConProductos } from '../../data/categorias';
 import { LIMITE_POR_COMPRA, marcas } from '../../data/productos';
-import { slugify } from '../../utils/formato';
+import { formatoCLP, slugify } from '../../utils/formato';
 
 interface ProductFormProps {
   mode: 'creacion' | 'edicion';
@@ -66,6 +67,29 @@ const siguienteSku = (categoria: Categoria, lista: Producto[]): string => {
     if (m) max = Math.max(max, Number(m[1]));
   });
   return `${prefijo}-${String(max + 1).padStart(4, '0')}`;
+};
+
+// Los valores que mas se repiten, del mas usado al menos usado
+const masUsados = (valores: string[]): string[] => {
+  const conteo = new Map<string, number>();
+  valores.filter(Boolean).forEach((v) => conteo.set(v, (conteo.get(v) ?? 0) + 1));
+  return [...conteo.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+};
+
+// Campos sugeridos segun los productos que ya tiene la categoria
+const sugerenciasCategoria = (categoria: string, lista: Producto[]) => {
+  const deCategoria = lista.filter((p) => p.categoria.nombre === categoria);
+  const conVariantes = deCategoria.filter((p) => p.variantes);
+  const tipo = masUsados(conVariantes.map((p) => p.variantes?.nombre ?? ''))[0];
+  const modelo = conVariantes.find((p) => p.variantes?.nombre === tipo);
+  return {
+    subtipo: masUsados(deCategoria.map((p) => p.subtipo ?? ''))[0] ?? '',
+    proveedor: masUsados(deCategoria.map((p) => p.proveedor ?? ''))[0] ?? '',
+    especificaciones: masUsados(deCategoria.flatMap((p) => (p.especificaciones ?? []).map((e) => e.nombre))).slice(0, 6).map((n) => `${n}: `).join('\n'),
+    tipoVariante: tipo ? aTipoVariante(tipo) : '' as TipoVariante,
+    valores: modelo?.variantes?.valores.map((v) => v.valor).join(', ') ?? '',
+    subtipos: masUsados(deCategoria.map((p) => p.subtipo ?? ''))
+  };
 };
 
 // "Nombre: valor" por linea
@@ -159,6 +183,15 @@ const ProductForm = ({ mode }: ProductFormProps) => {
   const isEdit = mode === 'edicion';
   const title = useMemo(() => (isEdit ? 'Editar producto' : 'Nuevo producto'), [isEdit]);
 
+  // Listas para autocompletar
+  const listaMarcas = masUsados([...marcas.map((m) => m.nombre), ...existentes.map((p) => p.marca.nombre)]);
+  const listaProveedores = masUsados(existentes.map((p) => p.proveedor ?? ''));
+  const listaSubtipos = form.categoria ? sugerenciasCategoria(form.categoria, existentes).subtipos : [];
+  const carpetaImagen = form.categoria ? slugify(form.categoria) : 'categoria';
+  const precio = Number(form.precio);
+  const oferta = Number(form.oferta);
+  const descuento = precio > 0 && oferta > 0 && oferta < precio ? Math.round((1 - oferta / precio) * 100) : 0;
+
   useEffect(() => {
     const cargar = async () => {
       setLoading(true);
@@ -206,10 +239,20 @@ const ProductForm = ({ mode }: ProductFormProps) => {
     const { name, value } = event.target;
     setForm((prev) => {
       const siguiente: ProductFormState = { ...prev, [name]: value };
-      // Sugiere el codigo al elegir categoria (solo al crear)
+      // Al crear, la categoria sugiere codigo y completa lo que este vacio
       if (name === 'categoria' && !isEdit) {
         const categoria = CATEGORIAS.find((c) => c.nombre === value);
-        if (categoria) siguiente.sku = siguienteSku(categoria, existentes);
+        if (categoria) {
+          siguiente.sku = siguienteSku(categoria, existentes);
+          const sugerido = sugerenciasCategoria(categoria.nombre, existentes);
+          if (!prev.subtipo.trim()) siguiente.subtipo = sugerido.subtipo;
+          if (!prev.proveedor.trim()) siguiente.proveedor = sugerido.proveedor;
+          if (!prev.especificaciones.trim()) siguiente.especificaciones = sugerido.especificaciones;
+          if (!prev.tipoVariante && sugerido.tipoVariante) {
+            siguiente.tipoVariante = sugerido.tipoVariante;
+            siguiente.valores = sugerido.valores;
+          }
+        }
       }
       if (name === 'tipoVariante' && !value) siguiente.valores = '';
       return siguiente;
@@ -259,7 +302,6 @@ const ProductForm = ({ mode }: ProductFormProps) => {
       return;
     }
 
-    const oferta = Number(form.oferta);
     const datosProducto: ProductoPayload = {
       nombre: form.nombre.trim(),
       descripcion: form.descripcion.trim() || null,
@@ -297,7 +339,7 @@ const ProductForm = ({ mode }: ProductFormProps) => {
         const creado = await ProductoService.crear(datosProducto);
         // El stock inicial queda como primer movimiento del inventario
         if ((creado.stockDisponible ?? 0) > 0) {
-          await MovimientoService.registrar(creado, 'INGRESO', creado.stockDisponible ?? 0, 'admin', `Stock inicial · ${creado.proveedor ?? ''}`);
+          await MovimientoService.registrar(creado, 'INGRESO', creado.stockDisponible ?? 0, responsableActual(), `Stock inicial · ${creado.proveedor ?? ''}`);
         }
         setStatus('Producto creado correctamente.');
         setForm(initialState);
@@ -330,7 +372,7 @@ const ProductForm = ({ mode }: ProductFormProps) => {
         <div className="row g-3">
           <div className="col-md-8">
             <label className="form-label" htmlFor="nombre">Nombre</label>
-            <input id="nombre" name="nombre" className={clase('nombre')} maxLength={80} value={form.nombre} onChange={handleChange} />
+            <input id="nombre" name="nombre" className={clase('nombre')} maxLength={80} placeholder="Ej: Casco Fox Speedframe MIPS" value={form.nombre} onChange={handleChange} />
             <div className="invalid-feedback">{errores.nombre}</div>
           </div>
           <div className="col-md-4">
@@ -347,35 +389,41 @@ const ProductForm = ({ mode }: ProductFormProps) => {
               ))}
             </select>
             <div className="invalid-feedback">{errores.categoria}</div>
+            {!isEdit && <div className="form-text">Al elegirla se completan los campos con lo habitual de la categoría.</div>}
           </div>
           <div className="col-md-4">
             <label className="form-label" htmlFor="marca">Marca</label>
-            <input id="marca" name="marca" className={clase('marca')} maxLength={40} value={form.marca} onChange={handleChange} />
+            <input id="marca" name="marca" className={clase('marca')} maxLength={40} placeholder="Ej: Fox" list="listaMarcas" autoComplete="off" value={form.marca} onChange={handleChange} />
+            <datalist id="listaMarcas">{listaMarcas.map((m) => <option key={m} value={m} />)}</datalist>
             <div className="invalid-feedback">{errores.marca}</div>
           </div>
           <div className="col-md-4">
             <label className="form-label" htmlFor="subtipo">Tipo / uso</label>
-            <input id="subtipo" name="subtipo" className="form-control" maxLength={40} placeholder="Ej: Trail / MTB" value={form.subtipo} onChange={handleChange} />
+            <input id="subtipo" name="subtipo" className="form-control" maxLength={40} placeholder="Ej: Trail / MTB" list="listaSubtipos" autoComplete="off" value={form.subtipo} onChange={handleChange} />
+            <datalist id="listaSubtipos">{listaSubtipos.map((s) => <option key={s} value={s} />)}</datalist>
           </div>
           <div className="col-md-6">
             <label className="form-label" htmlFor="proveedor">Proveedor</label>
-            <input id="proveedor" name="proveedor" className={clase('proveedor')} maxLength={60} value={form.proveedor} onChange={handleChange} />
+            <input id="proveedor" name="proveedor" className={clase('proveedor')} maxLength={60} placeholder="Ej: Distribuidora Sur Bike" list="listaProveedores" autoComplete="off" value={form.proveedor} onChange={handleChange} />
+            <datalist id="listaProveedores">{listaProveedores.map((p) => <option key={p} value={p} />)}</datalist>
             <div className="invalid-feedback">{errores.proveedor}</div>
           </div>
           <div className="col-6 col-md-3">
             <label className="form-label" htmlFor="precio">Precio (CLP)</label>
-            <input id="precio" name="precio" type="number" min="1" step="1" className={clase('precio')} value={form.precio} onChange={handleChange} />
+            <input id="precio" name="precio" type="number" min="1" step="1" className={clase('precio')} placeholder="Ej: 49990" value={form.precio} onChange={handleChange} />
             <div className="invalid-feedback">{errores.precio}</div>
+            {precio > 0 && <div className="form-text">{formatoCLP(precio)}</div>}
           </div>
           <div className="col-6 col-md-3">
             <label className="form-label" htmlFor="oferta">Precio oferta</label>
             <input id="oferta" name="oferta" type="number" min="1" step="1" className={clase('oferta')} placeholder="Opcional" value={form.oferta} onChange={handleChange} />
             <div className="invalid-feedback">{errores.oferta}</div>
+            {descuento > 0 && <div className="form-text">{formatoCLP(oferta)} · {descuento}% de descuento</div>}
           </div>
           {!isEdit && (
             <div className="col-6 col-md-3">
               <label className="form-label" htmlFor="stock">Stock inicial</label>
-              <input id="stock" name="stock" type="number" min="0" step="1" className={clase('stock')} value={form.stock} onChange={handleChange} />
+              <input id="stock" name="stock" type="number" min="0" step="1" className={clase('stock')} placeholder="Ej: 10" value={form.stock} onChange={handleChange} />
               <div className="invalid-feedback">{errores.stock}</div>
             </div>
           )}
@@ -386,7 +434,8 @@ const ProductForm = ({ mode }: ProductFormProps) => {
           </div>
           <div className="col-12">
             <label className="form-label" htmlFor="descripcion">Descripción</label>
-            <textarea id="descripcion" name="descripcion" className="form-control" rows={3} maxLength={600} value={form.descripcion} onChange={handleChange}></textarea>
+            <textarea id="descripcion" name="descripcion" className="form-control" rows={3} maxLength={600} placeholder="Ej: Casco liviano con sistema MIPS y ventilación para trail y enduro." value={form.descripcion} onChange={handleChange}></textarea>
+            <div className="form-text">{form.descripcion.length}/600</div>
           </div>
           <div className="col-12">
             <label className="form-label" htmlFor="especificaciones">Características</label>
@@ -399,6 +448,7 @@ const ProductForm = ({ mode }: ProductFormProps) => {
               value={form.especificaciones}
               onChange={handleChange}
             ></textarea>
+            <div className="form-text">Completa el valor de cada línea; las que queden sin valor no se guardan.</div>
           </div>
           <div className="col-md-4">
             <label className="form-label" htmlFor="tipoVariante">El cliente elige</label>
@@ -426,7 +476,7 @@ const ProductForm = ({ mode }: ProductFormProps) => {
           <div className="col-md-8">
             <label className="form-label" htmlFor="imagen">Imagen</label>
             <div className="input-group has-validation">
-              <input id="imagen" name="imagen" className={errorSubida ? 'form-control is-invalid' : 'form-control'} placeholder="/img/productos/cascos/mi-producto.jpg" value={form.imagen} onChange={handleChange} />
+              <input id="imagen" name="imagen" className={errorSubida ? 'form-control is-invalid' : 'form-control'} placeholder={`/img/productos/${carpetaImagen}/${form.nombre ? slugify(form.nombre) : 'mi-producto'}.jpg`} value={form.imagen} onChange={handleChange} />
               <button type="button" className="btn btn-outline-light" onClick={() => archivoRef.current?.click()} disabled={subiendo}>
                 <i className="bi bi-upload"></i> {subiendo ? 'Subiendo...' : 'Subir imagen'}
               </button>

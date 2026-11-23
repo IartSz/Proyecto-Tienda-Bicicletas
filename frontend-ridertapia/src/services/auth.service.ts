@@ -17,7 +17,7 @@ export const ADMIN_PRUEBA = { email: 'admin@ridertapia.cl', password: 'admin123'
 // Lo que se guarda de cada cuenta: Usuario + datos del Cliente
 type Cuenta = Usuario & Omit<Cliente, 'rutUsuario'>;
 
-export type CampoAuth = 'emailCliente' | 'password' | 'rutUsuario';
+export type CampoAuth = 'emailCliente' | 'password' | 'rutUsuario' | 'rol';
 
 export interface ErrorAuth {
   ok: false;
@@ -28,7 +28,7 @@ export interface ErrorAuth {
 
 export type ResultadoAuth = { ok: true; sesion: Sesion } | ErrorAuth;
 
-export type CambiosPerfil = Partial<Pick<Cliente, 'rutUsuario' | 'nombre' | 'apellido' | 'telefono'> & Pick<Usuario, 'emailCliente'>>;
+export type CambiosPerfil = Partial<Pick<Cliente, 'rutUsuario' | 'nombre' | 'apellido' | 'telefono'> & Pick<Usuario, 'emailCliente' | 'rol'>>;
 
 export interface ServicioAuth {
   listar(): Promise<Sesion[]>;
@@ -211,8 +211,15 @@ const AuthLocalService: ServicioAuth = {
       return falla('emailCliente', 'Ya existe una cuenta con ese correo.');
     }
 
+    // Siempre debe quedar un administrador
+    const rol = cambios.rol ?? actual.rol;
+    if (actual.rol === 'ADMIN' && rol !== 'ADMIN' && cuentas.filter((c) => c.rol === 'ADMIN').length <= 1) {
+      return falla('rol', 'Debe quedar al menos un administrador.');
+    }
+
     const cuenta: Cuenta = {
       ...actual,
+      rol,
       rutUsuario: cambios.rutUsuario ? formatearRut(cambios.rutUsuario) : actual.rutUsuario,
       emailCliente: nuevoEmail,
       nombre: cambios.nombre?.trim() || actual.nombre,

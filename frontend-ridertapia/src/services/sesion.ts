@@ -1,4 +1,5 @@
 import type { Sesion } from '../models/Usuario';
+import { limpiarRut } from '../utils/validaciones';
 
 // La sesion vive en el navegador en ambos modos (local y backend)
 export const CLAVE_SESION = 'usuario';
@@ -27,4 +28,17 @@ export const borrarSesion = (): void => {
   } catch {
     // Sin acceso al almacenamiento
   }
+};
+
+// Quien hace la accion (trazabilidad)
+export const responsableActual = (): string => {
+  const sesion = leerSesion();
+  if (!sesion) return 'Sistema';
+  return `${sesion.nombre} ${sesion.apellido}`.trim() || sesion.emailCliente;
+};
+
+// idEmpleado del backend: RUT sin DV de la sesion
+export const idEmpleadoActual = (): number | null => {
+  const rut = limpiarRut(leerSesion()?.rutUsuario ?? '');
+  return Number(rut.slice(0, -1)) || null;
 };

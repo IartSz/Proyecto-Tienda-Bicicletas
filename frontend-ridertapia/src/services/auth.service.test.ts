@@ -198,6 +198,17 @@ describe('HU-3 Actualizar perfil', () => {
     expect(resultado).toMatchObject({ ok: false, campo: 'emailCliente', error: 'Ya existe una cuenta con ese correo.' });
   });
 
+  it('HU-3 CA1: el panel puede cambiar el rol de una cuenta', async () => {
+    await AuthService.registrar(DATOS);
+    const sesion = sesionDe(await AuthService.actualizarPerfil(CORREO, { rol: 'ADMIN' }));
+    expect(sesion.rol).toBe('ADMIN');
+  });
+
+  it('HU-3 CA2: no deja sin administradores a la tienda', async () => {
+    const resultado = await AuthService.actualizarPerfil(ADMIN_PRUEBA.email, { rol: 'CLIENTE' });
+    expect(resultado).toMatchObject({ ok: false, campo: 'rol', error: 'Debe quedar al menos un administrador.' });
+  });
+
   it('HU-3 CA2: actualizar una cuenta que no existe informa el error', async () => {
     const resultado = await AuthService.actualizarPerfil('nadie@correo.cl', { nombre: 'X' });
     expect(resultado).toMatchObject({ ok: false, error: 'No se encontró la cuenta.' });

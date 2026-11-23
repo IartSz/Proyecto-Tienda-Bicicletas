@@ -1,11 +1,11 @@
 import type { MovimientoInventario, MovimientoPayload, TipoMovimiento } from '../models/Movimiento';
 import type { Producto } from '../models/Producto';
 import ProductoService from '../services/producto.service';
-import { leerSesion } from '../services/sesion';
-import { limpiarRut } from '../utils/validaciones';
+import { idEmpleadoActual } from '../services/sesion';
 import apiClient from './cliente';
 import { obtenerLista } from './hal';
-import type { ItemInventarioApi } from './tipos';
+import { nombreEmpleado } from './auth.api';
+import type { ClienteApi, ItemInventarioApi, UsuarioApi } from './tipos';
 
 // Movimientos en ms-inventario. Solo registran: el stock ya lo cambio ProductoService
 
@@ -31,20 +31,22 @@ const deApi = (tipo: TipoApi): TipoMovimiento => {
   return tipo === 'INGRESO' ? 'INGRESO' : 'AJUSTE';
 };
 
-// idEmpleado 0 = el sistema (ventas); si no, el RUT sin DV del admin con sesion
+// idEmpleado 0 = el sistema (ventas); si no, el RUT sin DV de quien tiene la sesion
 const SISTEMA = 0;
-const idEmpleado = (usuario: string): number => {
-  if (usuario === 'Sistema') return SISTEMA;
-  const rut = limpiarRut(leerSesion()?.rutUsuario ?? '');
-  return Number(rut.slice(0, -1)) || 1;
-};
+const idEmpleado = (usuario: string): number =>
+  usuario === 'Sistema' ? SISTEMA : idEmpleadoActual() ?? SISTEMA;
 
 const variantesDe = (p: Producto): number[] =>
   [p.idVariante, ...(p.variantes?.valores.map((v) => v.idVariante) ?? [])].filter((id): id is number => typeof id === 'number');
 
 export const MovimientoApiService = {
   async listar(): Promise<MovimientoInventario[]> {
-    const [movimientos, productos] = await Promise.all([obtenerLista<MovimientoApi>('/movimientos'), ProductoService.listar()]);
+    const [movimientos, productos, usuarios, clientes] = await Promise.all([
+      obtenerLista<MovimientoApi>('/movimientos'),
+      ProductoService.listar(),
+      obtenerLista<UsuarioApi>('/usuarios'),
+      obtenerLista<ClienteApi>('/clientes')
+    ]);
     return movimientos
       .map((m): MovimientoInventario => {
         const producto = productos.find((p) => variantesDe(p).includes(m.itemInventario.idVariante));
@@ -56,7 +58,7 @@ export const MovimientoApiService = {
           tipo: deApi(m.tipo),
           cantidad: m.cantidad,
           stockResultante: m.stockResultante,
-          usuario: m.idEmpleado === SISTEMA ? 'Sistema' : 'admin',
+          usuario: nombreEmpleado(m.idEmpleado, usuarios, clientes) ?? 'Sistema',
           detalle: m.observacion ?? ''
         };
       })

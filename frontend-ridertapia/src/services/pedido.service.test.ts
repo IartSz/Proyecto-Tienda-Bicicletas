@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PedidoService, { armarPedido, EVENTO_PEDIDOS, estadoInicial, pedidosDeCorreo } from './pedido.service';
 import InventarioService from './inventario.service';
+import { guardarSesion } from './sesion';
 import { COMPRADOR, crearItem, crearPedido, crearProducto } from '../test/fixtures';
 
 // MOCK: el inventario se reemplaza por una funcion falsa. Asi estos tests prueban
@@ -105,11 +106,13 @@ describe('HU-22 / HU-23 Cambiar estado, cancelar y trazabilidad', () => {
     expect(nuevo.historial?.[1]).toMatchObject({ estado: 'EN_PREPARACION', nota: 'Armando el pedido' });
   });
 
-  it('HU-22 CA1: cancelar devuelve las unidades al stock (verifica el mock)', async () => {
+  it('HU-22 CA1: cancelar devuelve las unidades al stock y registra quién lo hizo (verifica el mock)', async () => {
+    guardarSesion({ rutUsuario: '11.111.111-1', emailCliente: 'admin@ridertapia.cl', rol: 'ADMIN', nombre: 'Administrador', apellido: 'Rider Tapia', telefono: null });
     const pedido = await crearPagado();
     const nuevo = await PedidoService.cambiarEstado(pedido.idPedido, 'CANCELADO', 'El cliente lo pidió');
     expect(nuevo.estado).toBe('CANCELADO');
-    expect(mover).toHaveBeenCalledWith(1, 'AJUSTE', 2, 'admin', `Cancelación pedido ${pedido.numero}`);
+    expect(nuevo.historial?.[1].usuario).toBe('Administrador Rider Tapia');
+    expect(mover).toHaveBeenCalledWith(1, 'AJUSTE', 2, 'Administrador Rider Tapia', `Cancelación pedido ${pedido.numero}`);
   });
 
   it('HU-22 CA2: un pedido ya retirado no se puede cancelar y el stock no cambia', async () => {

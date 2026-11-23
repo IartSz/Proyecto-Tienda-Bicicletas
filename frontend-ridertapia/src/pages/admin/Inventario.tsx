@@ -4,6 +4,7 @@ import useProductos from '../../hooks/useProductos';
 import useMovimientos from '../../hooks/useMovimientos';
 import useAviso from '../../hooks/useAviso';
 import InventarioService from '../../services/inventario.service';
+import { responsableActual } from '../../services/sesion';
 import type { TipoMovimiento } from '../../models/Movimiento';
 import { diaLocal, fechaCorta } from '../../utils/formato';
 
@@ -14,21 +15,27 @@ const ETIQUETA_TIPO: Record<TipoMovimiento, string> = {
   TALLER: 'Taller'
 };
 
-const MOTIVOS = ['Conteo físico', 'Merma o daño', 'Corrección de error', 'Otro'];
+const INGRESO = 'Ingreso de mercancía';
+const MOTIVOS = [INGRESO, 'Conteo físico', 'Merma o daño', 'Corrección de error', 'Otro'];
 
-interface IngresoFormState {
-  idProducto: string;
-  cantidad: string;
-  proveedor: string;
-  documento: string;
-}
+// Detalle que se propone al elegir el motivo
+const detalleMotivo = (motivo: string, proveedor: string): string => {
+  if (motivo === INGRESO) return proveedor;
+  if (motivo === 'Conteo físico') return `Conteo del ${new Date().toLocaleDateString('es-CL')}`;
+  if (motivo === 'Merma o daño') return 'Unidad dañada en bodega';
+  if (motivo === 'Corrección de error') return 'Corrige registro anterior';
+  return '';
+};
 
-interface AjusteFormState {
+interface StockFormState {
+  categoria: string; // solo filtra la lista de productos
   idProducto: string;
-  stockNuevo: string;
+  cantidad: string; // positiva suma, negativa resta
   motivo: string;
   detalle: string;
 }
+
+const formInicial: StockFormState = { categoria: '', idProducto: '', cantidad: '', motivo: INGRESO, detalle: '' };
 
 interface FiltrosMov {
   buscar: string;
@@ -37,8 +44,7 @@ interface FiltrosMov {
   hasta: string;
 }
 
-type ErroresIngreso = Partial<Record<keyof IngresoFormState, string>>;
-type ErroresAjuste = Partial<Record<keyof AjusteFormState, string>>;
+type ErroresStock = Partial<Record<keyof StockFormState, string>>;
 
 const esEntero = (valor: string): boolean => valor !== '' && Number.isInteger(Number(valor));
 
@@ -48,91 +54,71 @@ const Inventario = () => {
   const { movimientos, loading, recargar: recargarMovimientos } = useMovimientos();
   const { aviso, mostrar } = useAviso();
   // Desde Resumen llega ?producto=id con el producto ya elegido
-  const [ingreso, setIngreso] = useState<IngresoFormState>({ idProducto: params.get('producto') ?? '', cantidad: '', proveedor: '', documento: '' });
-  const [ajuste, setAjuste] = useState<AjusteFormState>({ idProducto: '', stockNuevo: '', motivo: '', detalle: '' });
-  const [erroresIngreso, setErroresIngreso] = useState<ErroresIngreso>({});
-  const [erroresAjuste, setErroresAjuste] = useState<ErroresAjuste>({});
+  const [form, setForm] = useState<StockFormState>({ ...formInicial, idProducto: params.get('producto') ?? '' });
+  const [errores, setErrores] = useState<ErroresStock>({});
   const [filtros, setFiltros] = useState<FiltrosMov>({ buscar: '', tipo: '', desde: '', hasta: '' });
 
   const activos = productos.filter((p) => p.estado !== 'OCULTO').sort((a, b) => a.nombre.localeCompare(b.nombre));
-  const productoIngreso = productos.find((p) => String(p.idProducto) === ingreso.idProducto);
-  const productoAjuste = productos.find((p) => String(p.idProducto) === ajuste.idProducto);
-  // Si no se escribe proveedor, se usa el del producto
-  const proveedorIngreso = ingreso.proveedor.trim() || productoIngreso?.proveedor || '';
+  const categorias = [...new Set(activos.map((p) => p.categoria.nombre))].sort((a, b) => a.localeCompare(b));
+  // Productos agrupados por categoria (o solo la elegida)
+  const grupos = categorias
+    .filter((c) => !form.categoria || c === form.categoria)
+    .map((c) => ({ categoria: c, productos: activos.filter((p) => p.categoria.nombre === c) }));
+  const producto = productos.find((p) => String(p.idProducto) === form.idProducto);
+  const stockActual = producto?.stockDisponible ?? 0;
+  const esIngreso = form.motivo === INGRESO;
 
-  const handleIngreso = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleChange = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = event.target;
-    setIngreso((prev) => ({ ...prev, [name]: value }));
-    setErroresIngreso((prev) => ({ ...prev, [name]: undefined }));
-  };
-
-  const handleAjuste = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = event.target;
-    setAjuste((prev) => {
+    setForm((prev) => {
       const siguiente = { ...prev, [name]: value };
-      // Al elegir el producto, el stock nuevo parte en el actual
-      if (name === 'idProducto') {
-        const elegido = productos.find((p) => String(p.idProducto) === value);
-        siguiente.stockNuevo = elegido ? String(elegido.stockDisponible ?? 0) : '';
+      const anterior = productos.find((p) => String(p.idProducto) === prev.idProducto);
+      const elegido = productos.find((p) => String(p.idProducto) === siguiente.idProducto);
+      // Si cambia la categoria y el producto no es de ella, se quita
+      if (name === 'categoria' && elegido && value && elegido.categoria.nombre !== value) siguiente.idProducto = '';
+      // El detalle sugerido se actualiza mientras no se haya escrito otro
+      if ((name === 'motivo' || name === 'idProducto') && (!prev.detalle.trim() || prev.detalle === detalleMotivo(prev.motivo, anterior?.proveedor ?? ''))) {
+        siguiente.detalle = detalleMotivo(siguiente.motivo, elegido?.proveedor ?? '');
       }
       return siguiente;
     });
-    setErroresAjuste((prev) => ({ ...prev, [name]: undefined }));
+    setErrores((prev) => ({ ...prev, [name]: undefined }));
   };
 
-  const handleRegistrarIngreso = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const errores: ErroresIngreso = {
-      idProducto: ingreso.idProducto ? undefined : 'Elige un producto.',
-      cantidad: esEntero(ingreso.cantidad) && Number(ingreso.cantidad) >= 1 ? undefined : '1 o más.',
-      proveedor: proveedorIngreso.trim() ? undefined : 'Ingresa el proveedor.'
+  const validar = (): ErroresStock => {
+    const cantidad = Number(form.cantidad);
+    let errorCantidad: string | undefined;
+    if (!esEntero(form.cantidad) || cantidad === 0) errorCantidad = 'Distinta de 0.';
+    else if (esIngreso && cantidad < 0) errorCantidad = 'Un ingreso suma unidades.';
+    else if (stockActual + cantidad < 0) errorCantidad = `Solo hay ${stockActual} unidades.`;
+    return {
+      idProducto: form.idProducto ? undefined : 'Elige un producto.',
+      cantidad: errorCantidad,
+      motivo: form.motivo ? undefined : 'Elige un motivo.',
+      detalle: esIngreso && !form.detalle.trim() ? 'Indica el proveedor.' : undefined
     };
-    if (Object.values(errores).some(Boolean)) {
-      setErroresIngreso(errores);
+  };
+
+  const handleGuardar = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nuevosErrores = validar();
+    if (Object.values(nuevosErrores).some(Boolean)) {
+      setErrores(nuevosErrores);
       return;
     }
     try {
-      const cantidad = Number(ingreso.cantidad);
-      const doc = ingreso.documento.trim();
+      const cantidad = Number(form.cantidad);
+      const detalle = esIngreso ? form.detalle.trim() : form.motivo + (form.detalle.trim() ? ` · ${form.detalle.trim()}` : '');
       const actualizado = await InventarioService.mover(
-        Number(ingreso.idProducto), 'INGRESO', cantidad, 'admin', `${doc ? `${doc} · ` : ''}${proveedorIngreso.trim()}`
+        Number(form.idProducto), esIngreso ? 'INGRESO' : 'AJUSTE', cantidad, responsableActual(), detalle
       );
-      mostrar({ texto: `+${cantidad} unidades de ${actualizado.nombre}. Stock: ${actualizado.stockDisponible ?? 0}.`, tipo: 'success' });
-      setIngreso({ idProducto: '', cantidad: '', proveedor: '', documento: '' });
-      setErroresIngreso({});
+      mostrar({ texto: `${cantidad > 0 ? '+' : '−'}${Math.abs(cantidad)} unidades de ${actualizado.nombre}. Stock: ${actualizado.stockDisponible ?? 0}.`, tipo: 'success' });
+      setForm({ ...formInicial, categoria: form.categoria });
+      setErrores({});
       await Promise.all([recargarProductos(), recargarMovimientos()]);
     } catch (err) {
       console.error(err);
-      mostrar({ texto: 'No se pudo registrar el ingreso.', tipo: 'danger' });
-    }
-  };
-
-  const handleAjustar = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const errores: ErroresAjuste = {
-      idProducto: ajuste.idProducto ? undefined : 'Elige un producto.',
-      stockNuevo: esEntero(ajuste.stockNuevo) && Number(ajuste.stockNuevo) >= 0 ? undefined : '0 o más.',
-      motivo: ajuste.motivo ? undefined : 'Elige un motivo.'
-    };
-    if (Object.values(errores).some(Boolean)) {
-      setErroresAjuste(errores);
-      return;
-    }
-    try {
-      const detalle = ajuste.motivo + (ajuste.detalle.trim() ? ` · ${ajuste.detalle.trim()}` : '');
-      const nuevo = Number(ajuste.stockNuevo);
-      if (nuevo === (productoAjuste?.stockDisponible ?? 0)) {
-        mostrar({ texto: 'El stock ya tiene ese valor: no hay nada que ajustar.', tipo: 'warning' });
-        return;
-      }
-      const actualizado = await InventarioService.fijar(Number(ajuste.idProducto), nuevo, 'admin', detalle);
-      mostrar({ texto: `Stock de ${actualizado.nombre}: ${actualizado.stockDisponible ?? 0} unidades.`, tipo: 'success' });
-      setAjuste({ idProducto: '', stockNuevo: '', motivo: '', detalle: '' });
-      setErroresAjuste({});
-      await Promise.all([recargarProductos(), recargarMovimientos()]);
-    } catch (err) {
-      console.error(err);
-      mostrar({ texto: 'No se pudo ajustar el stock.', tipo: 'danger' });
+      mostrar({ texto: 'No se pudo registrar el movimiento.', tipo: 'danger' });
     }
   };
 
@@ -143,14 +129,15 @@ const Inventario = () => {
 
   const texto = filtros.buscar.trim().toLowerCase();
   const lista = movimientos.filter((m) =>
-    (!texto || m.nombre.toLowerCase().includes(texto))
+    (!texto || [m.nombre, m.usuario, m.detalle].join(' ').toLowerCase().includes(texto))
     && (!filtros.tipo || m.tipo === filtros.tipo)
     && (!filtros.desde || diaLocal(m.fecha) >= filtros.desde)
     && (!filtros.hasta || diaLocal(m.fecha) <= filtros.hasta)
   );
 
-  const claseIngreso = (campo: keyof IngresoFormState, base = 'form-control'): string => (erroresIngreso[campo] ? `${base} is-invalid` : base);
-  const claseAjuste = (campo: keyof AjusteFormState, base = 'form-control'): string => (erroresAjuste[campo] ? `${base} is-invalid` : base);
+  const unidades = esEntero(form.cantidad) ? Number(form.cantidad) : 0;
+
+  const clase = (campo: keyof StockFormState, base = 'form-control'): string => (errores[campo] ? `${base} is-invalid` : base);
 
   return (
     <>
@@ -159,76 +146,55 @@ const Inventario = () => {
       <div className="panel mb-4">
         <div className="panel-head">
           <div>
-            <h2>Registrar ingreso de mercancía</h2>
-            <p className="panel-note">Suma las unidades recibidas al stock y deja el movimiento registrado.</p>
+            <h2>Mover stock</h2>
+            <p className="panel-note">Suma unidades recibidas o corrige el stock (usa números negativos para restar). Queda registrado con tu nombre.</p>
           </div>
         </div>
-        <form className="row g-3 align-items-end" noValidate onSubmit={(event) => void handleRegistrarIngreso(event)} aria-label="Registrar ingreso">
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="ingProducto">Producto</label>
-            <select id="ingProducto" name="idProducto" className={claseIngreso('idProducto', 'form-select')} value={ingreso.idProducto} onChange={handleIngreso}>
-              <option value="">Elige el producto recibido</option>
-              {activos.map((p) => <option key={p.idProducto} value={p.idProducto}>{p.nombre} ({p.sku})</option>)}
-            </select>
-            <div className="invalid-feedback">{erroresIngreso.idProducto}</div>
-          </div>
-          <div className="col-6 col-md-2">
-            <label className="form-label" htmlFor="ingCantidad">Cantidad</label>
-            <input id="ingCantidad" name="cantidad" type="number" min="1" step="1" className={claseIngreso('cantidad')} value={ingreso.cantidad} onChange={handleIngreso} />
-            <div className="invalid-feedback">{erroresIngreso.cantidad}</div>
-          </div>
-          <div className="col-6 col-md-3">
-            <label className="form-label" htmlFor="ingProveedor">Proveedor</label>
-            <input id="ingProveedor" name="proveedor" type="text" className={claseIngreso('proveedor')} placeholder={productoIngreso?.proveedor ?? ''} value={ingreso.proveedor} onChange={handleIngreso} />
-            <div className="invalid-feedback">{erroresIngreso.proveedor}</div>
-          </div>
+        <form className="row g-3 align-items-end" noValidate onSubmit={(event) => void handleGuardar(event)} aria-label="Mover stock">
           <div className="col-md-3">
-            <label className="form-label" htmlFor="ingDoc">N° de factura o guía</label>
-            <input id="ingDoc" name="documento" type="text" className="form-control" placeholder="Opcional" value={ingreso.documento} onChange={handleIngreso} />
-          </div>
-          <div className="col-12 d-flex align-items-center gap-3">
-            <button className="btn btn-brand" type="submit"><i className="bi bi-box-arrow-in-down me-1"></i>Registrar ingreso</button>
-            {productoIngreso && <span className="small text-muted">Stock actual: {productoIngreso.stockDisponible ?? 0} · mínimo {productoIngreso.stockMinimo ?? 0}</span>}
-          </div>
-        </form>
-      </div>
-
-      <div className="panel mb-4">
-        <div className="panel-head">
-          <div>
-            <h2>Ajustar stock</h2>
-            <p className="panel-note">Deja el stock en el valor real (conteo físico, merma, corrección). Queda registrado como ajuste.</p>
-          </div>
-        </div>
-        <form className="row g-3 align-items-end" noValidate onSubmit={(event) => void handleAjustar(event)} aria-label="Ajustar stock">
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="ajProducto">Producto</label>
-            <select id="ajProducto" name="idProducto" className={claseAjuste('idProducto', 'form-select')} value={ajuste.idProducto} onChange={handleAjuste}>
-              <option value="">Elige el producto</option>
-              {activos.map((p) => <option key={p.idProducto} value={p.idProducto}>{p.nombre} ({p.sku})</option>)}
+            <label className="form-label" htmlFor="movCategoria">Categoría</label>
+            <select id="movCategoria" name="categoria" className="form-select" value={form.categoria} onChange={handleChange}>
+              <option value="">Todas las categorías</option>
+              {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <div className="invalid-feedback">{erroresAjuste.idProducto}</div>
+          </div>
+          <div className="col-md-5">
+            <label className="form-label" htmlFor="movProducto">Producto</label>
+            <select id="movProducto" name="idProducto" className={clase('idProducto', 'form-select')} value={form.idProducto} onChange={handleChange}>
+              <option value="">Elige el producto</option>
+              {grupos.map((g) => (
+                <optgroup key={g.categoria} label={g.categoria}>
+                  {g.productos.map((p) => <option key={p.idProducto} value={p.idProducto}>{p.nombre} ({p.sku}) · stock {p.stockDisponible ?? 0}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <div className="invalid-feedback">{errores.idProducto}</div>
           </div>
           <div className="col-6 col-md-2">
-            <label className="form-label" htmlFor="ajStock">Stock nuevo</label>
-            <input id="ajStock" name="stockNuevo" type="number" min="0" step="1" className={claseAjuste('stockNuevo')} value={ajuste.stockNuevo} onChange={handleAjuste} />
-            <div className="invalid-feedback">{erroresAjuste.stockNuevo}</div>
+            <label className="form-label" htmlFor="movCantidad">Unidades</label>
+            <input id="movCantidad" name="cantidad" type="number" step="1" className={clase('cantidad')} placeholder={esIngreso ? 'Ej: 10' : 'Ej: -2'} value={form.cantidad} onChange={handleChange} />
+            <div className="invalid-feedback">{errores.cantidad}</div>
           </div>
-          <div className="col-6 col-md-3">
-            <label className="form-label" htmlFor="ajMotivo">Motivo</label>
-            <select id="ajMotivo" name="motivo" className={claseAjuste('motivo', 'form-select')} value={ajuste.motivo} onChange={handleAjuste}>
-              <option value="">Elige un motivo</option>
+          <div className="col-6 col-md-2">
+            <label className="form-label" htmlFor="movMotivo">Motivo</label>
+            <select id="movMotivo" name="motivo" className={clase('motivo', 'form-select')} value={form.motivo} onChange={handleChange}>
               {MOTIVOS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
-            <div className="invalid-feedback">{erroresAjuste.motivo}</div>
+            <div className="invalid-feedback">{errores.motivo}</div>
           </div>
-          <div className="col-md-3">
-            <label className="form-label" htmlFor="ajDetalle">Detalle</label>
-            <input id="ajDetalle" name="detalle" type="text" maxLength={120} className="form-control" placeholder="Opcional" value={ajuste.detalle} onChange={handleAjuste} />
+          <div className="col-12">
+            <label className="form-label" htmlFor="movDetalle">{esIngreso ? 'Proveedor y N° de factura' : 'Detalle'}</label>
+            <input id="movDetalle" name="detalle" type="text" maxLength={120} className={clase('detalle')} placeholder={esIngreso ? 'Ej: Distribuidora Sur Bike · Factura 10234' : 'Ej: Faltaba 1 unidad en la vitrina'} value={form.detalle} onChange={handleChange} />
+            <div className="invalid-feedback">{errores.detalle}</div>
           </div>
-          <div className="col-12 d-flex align-items-center gap-3">
-            <button className="btn btn-brand" type="submit"><i className="bi bi-sliders me-1"></i>Guardar ajuste</button>
-            {productoAjuste && <span className="small text-muted">Stock actual: {productoAjuste.stockDisponible ?? 0} · mínimo {productoAjuste.stockMinimo ?? 0}</span>}
+          <div className="col-12 d-flex flex-wrap align-items-center gap-3">
+            <button className="btn btn-brand" type="submit"><i className="bi bi-check2-circle me-1"></i>Guardar movimiento</button>
+            {producto && (
+              <span className="small text-muted">
+                Stock actual: {stockActual} · mínimo {producto.stockMinimo ?? 0}
+                {unidades !== 0 && stockActual + unidades >= 0 && <> · quedará en <strong className={unidades < 0 ? 'qty-neg' : 'qty-pos'}>{stockActual + unidades}</strong></>}
+              </span>
+            )}
           </div>
         </form>
       </div>
@@ -239,7 +205,7 @@ const Inventario = () => {
       <div className="toolbar">
         <div className="input-icon align-self-end">
           <i className="bi bi-search"></i>
-          <input name="buscar" type="search" className="form-control" placeholder="Buscar producto" aria-label="Buscar producto en movimientos" value={filtros.buscar} onChange={handleFiltro} />
+          <input name="buscar" type="search" className="form-control" placeholder="Buscar producto, usuario o detalle" aria-label="Buscar en movimientos" value={filtros.buscar} onChange={handleFiltro} />
         </div>
         <div className="field">
           <label htmlFor="fMovTipo">Tipo</label>

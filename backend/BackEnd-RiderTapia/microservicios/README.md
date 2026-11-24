@@ -53,11 +53,15 @@ El gateway usa el puerto 9000. Si está ocupado, usa el 9090.
 | ms-servicio-tecnico | 9015 | 25 |
 | ms-proveedores | 9011 | 25 |
 
+## Seguridad
+
+El login (`POST /api/v1/usuarios/login`) entrega un JWT y el gateway lo exige según el rol (CLIENTE o ADMIN). Reglas y respuestas en `Documentacion/Puertos_y_Rutas.md`. En producción definir `JWT_SECRETO` (mínimo 32 caracteres) igual en ms-usuario y ms-gateway.
+
 ## Postman
 
 1. Importar `Documentacion/RiderTapia.postman_collection.json`.
 2. Ajustar la variable `gateway` al puerto del gateway.
-3. Run collection.
+3. Run collection. La primera petición inicia sesión como administrador y guarda el token en `{{token}}`; las demás lo envían como `Authorization: Bearer`.
 
 ## Documentación
 

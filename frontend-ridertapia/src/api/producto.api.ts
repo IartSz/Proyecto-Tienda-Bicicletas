@@ -181,6 +181,14 @@ export const ProductoApiService = {
     return obtener(id);
   },
 
+  // Solo toca el inventario: una venta no necesita editar el producto
+  async fijarStock(id: number, stock: number): Promise<Producto> {
+    const producto = await obtener(id);
+    const actualizado = { ...producto, stockDisponible: stock };
+    await sincronizarVariantes(id, actualizado);
+    return actualizado;
+  },
+
   // Guarda el archivo en ms-productos y devuelve su url
   async subirImagen(archivo: File): Promise<string> {
     const datos = new FormData();

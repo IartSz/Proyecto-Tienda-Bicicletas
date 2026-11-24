@@ -141,6 +141,13 @@ export interface PagoApi {
 
 /* ms-usuario y ms-cliente */
 
+// Respuesta de POST /usuarios/login
+export interface LoginApi {
+  token: string;
+  expiraEn: string;
+  usuario: UsuarioApi;
+}
+
 export interface UsuarioApi {
   rutUsuario: string;
   emailCliente: string;

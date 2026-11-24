@@ -53,6 +53,14 @@ public class PedidoController {
         return ResponseEntity.ok(toModel(pedido));
     }
 
+    @GetMapping("/cliente/{rut}")
+    public ResponseEntity<CollectionModel<EntityModel<Pedido>>> obtenerPorCliente(@PathVariable String rut) {
+        CollectionModel<EntityModel<Pedido>> coleccion = CollectionModel.of(
+                toModelList(pedidoService.findByRutCliente(rut)),
+                linkTo(methodOn(PedidoController.class).obtenerPorCliente(rut)).withSelfRel());
+        return ResponseEntity.ok(coleccion);
+    }
+
     @PostMapping
     public ResponseEntity<EntityModel<Pedido>> crearPedido(@RequestBody Pedido pedido) {
         try {

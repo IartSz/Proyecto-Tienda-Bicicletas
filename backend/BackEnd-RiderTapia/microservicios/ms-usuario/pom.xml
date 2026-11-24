@@ -48,6 +48,12 @@
             <version>2.6.0</version>
         </dependency>
 
+        <!-- Firma del token JWT (Nimbus), sin activar Spring Security completo -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-oauth2-jose</artifactId>
+        </dependency>
+
         <!-- Solo el módulo de cifrado (BCrypt), sin activar Spring Security completo -->
         <dependency>
             <groupId>org.springframework.security</groupId>

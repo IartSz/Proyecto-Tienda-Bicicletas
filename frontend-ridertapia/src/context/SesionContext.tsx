@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import type { RegistroPayload, Rol, Sesion } from '../models/Usuario';
 import AuthService, { CLAVE_SESION, leerSesion, type CambiosPerfil, type ResultadoAuth } from '../services/auth.service';
+import { EVENTO_SESION } from '../services/sesion';
 import { SesionContext, type SesionContextValue } from '../hooks/useSesion';
 
 interface SesionProviderProps {
@@ -18,6 +20,18 @@ export const SesionProvider = ({ children }: SesionProviderProps) => {
     window.addEventListener('storage', alCambiar);
     return () => window.removeEventListener('storage', alCambiar);
   }, []);
+
+  // El backend rechazo el token: se cierra la sesion y se pide entrar de nuevo
+  const navigate = useNavigate();
+  useEffect(() => {
+    const alExpirar = () => {
+      setSesion(null);
+      const { pathname } = window.location;
+      if (pathname !== '/login') navigate(`/login?expirada=1&volver=${encodeURIComponent(pathname)}`);
+    };
+    window.addEventListener(EVENTO_SESION, alExpirar);
+    return () => window.removeEventListener(EVENTO_SESION, alExpirar);
+  }, [navigate]);
 
   const iniciarSesion = useCallback(async (correo: string, password: string, rol?: Rol): Promise<ResultadoAuth> => {
     const resultado = await AuthService.iniciarSesion(correo, password, rol);

@@ -194,4 +194,14 @@ class PedidoServiceTest {
 
         verify(pedidoRepository, times(1)).deleteById(1L);
     }
+
+    @Test
+    void findByRutCliente() {
+        when(pedidoRepository.findByRutClienteIgnoreCase("12345678-5")).thenReturn(List.of(pedido));
+
+        List<Pedido> resultado = pedidoService.findByRutCliente("12345678-5");
+
+        assertEquals(1, resultado.size());
+        verify(pedidoRepository, times(1)).findByRutClienteIgnoreCase("12345678-5");
+    }
 }

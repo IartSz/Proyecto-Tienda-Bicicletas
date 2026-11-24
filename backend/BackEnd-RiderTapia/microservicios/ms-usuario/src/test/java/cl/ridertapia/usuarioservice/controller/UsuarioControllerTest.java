@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -17,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import cl.ridertapia.usuarioservice.dto.EstadoRequest;
 import cl.ridertapia.usuarioservice.dto.LoginRequest;
+import cl.ridertapia.usuarioservice.dto.LoginResponse;
 import cl.ridertapia.usuarioservice.dto.RecuperarPasswordRequest;
 import cl.ridertapia.usuarioservice.dto.UsuarioRequest;
 import cl.ridertapia.usuarioservice.dto.UsuarioResponse;
@@ -24,6 +26,7 @@ import cl.ridertapia.usuarioservice.dto.UsuarioUpdateRequest;
 import cl.ridertapia.usuarioservice.exception.ApiException;
 import cl.ridertapia.usuarioservice.model.CambioEstadoUsuario;
 import cl.ridertapia.usuarioservice.service.EstadoUsuarioService;
+import cl.ridertapia.usuarioservice.service.JwtService;
 import cl.ridertapia.usuarioservice.service.UsuarioService;
 import java.time.LocalDateTime;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -56,6 +59,9 @@ class UsuarioControllerTest {
 
     @MockBean
     private EstadoUsuarioService estadoUsuarioService;
+
+    @MockBean
+    private JwtService jwtService;
 
     private UsuarioResponse respuesta() {
         return new UsuarioResponse(RUT, EMAIL, "CLIENTE", true, null);
@@ -160,11 +166,13 @@ class UsuarioControllerTest {
     @Test
     @DisplayName("PUT /api/usuarios/{rut}: 200 con el usuario actualizado")
     void actualizarUsuario_ok() throws Exception {
+        when(usuarioService.findByRut(RUT)).thenReturn(respuesta());
         when(usuarioService.actualizarUsuario(eq(RUT), any(UsuarioUpdateRequest.class)))
                 .thenReturn(new UsuarioResponse(RUT, "nuevo@correo.cl", "ADMIN", true, null));
         UsuarioUpdateRequest request = new UsuarioUpdateRequest("nuevo@correo.cl", null, "ADMIN");
 
         mockMvc.perform(put("/api/usuarios/{rut}", RUT)
+                        .header("X-Usuario-Rol", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -185,16 +193,19 @@ class UsuarioControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/usuarios/login correcto: 200")
+    @DisplayName("POST /api/usuarios/login correcto: 200 con token")
     void login_ok() throws Exception {
         when(usuarioService.iniciarSesion(any(LoginRequest.class))).thenReturn(respuesta());
+        when(jwtService.generar(any(UsuarioResponse.class)))
+                .thenReturn(new LoginResponse("token-de-prueba", "2026-11-24T22:00:00Z", respuesta()));
 
         mockMvc.perform(post("/api/usuarios/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new LoginRequest(EMAIL, "clave12345"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.rutUsuario").value(RUT))
-                .andExpect(jsonPath("$.password").doesNotExist());
+                .andExpect(jsonPath("$.token").value("token-de-prueba"))
+                .andExpect(jsonPath("$.usuario.rutUsuario").value(RUT))
+                .andExpect(jsonPath("$.usuario.password").doesNotExist());
     }
 
     @Test
@@ -279,5 +290,45 @@ class UsuarioControllerTest {
                 .andExpect(jsonPath("$._embedded.cambios", hasSize(1)))
                 .andExpect(jsonPath("$._embedded.cambios[0].rutUsuario").value(RUT))
                 .andExpect(jsonPath("$._embedded.cambios[0].activo").value(false));
+    }
+
+    @Test
+    @DisplayName("POST /api/usuarios con rol ADMIN sin ser administrador: 403")
+    void guardarUsuario_adminSinPermiso() throws Exception {
+        UsuarioRequest request = new UsuarioRequest(RUT, EMAIL, "clave12345", "ADMIN");
+
+        mockMvc.perform(post("/api/usuarios")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.mensaje").value("Solo un administrador puede asignar roles"));
+        verify(usuarioService, never()).guardarUsuario(any(UsuarioRequest.class));
+    }
+
+    @Test
+    @DisplayName("PUT /api/usuarios/{rut} cambiando el rol sin ser administrador: 403")
+    void actualizarUsuario_rolSinPermiso() throws Exception {
+        when(usuarioService.findByRut(RUT)).thenReturn(respuesta());
+        UsuarioUpdateRequest request = new UsuarioUpdateRequest(EMAIL, null, "ADMIN");
+
+        mockMvc.perform(put("/api/usuarios/{rut}", RUT)
+                        .header("X-Usuario-Rol", "CLIENTE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+        verify(usuarioService, never()).actualizarUsuario(eq(RUT), any(UsuarioUpdateRequest.class));
+    }
+
+    @Test
+    @DisplayName("PUT /api/usuarios/{rut} con el mismo rol no exige ser administrador: 200")
+    void actualizarUsuario_mismoRol() throws Exception {
+        when(usuarioService.findByRut(RUT)).thenReturn(respuesta());
+        when(usuarioService.actualizarUsuario(eq(RUT), any(UsuarioUpdateRequest.class))).thenReturn(respuesta());
+        UsuarioUpdateRequest request = new UsuarioUpdateRequest(EMAIL, null, "CLIENTE");
+
+        mockMvc.perform(put("/api/usuarios/{rut}", RUT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
     }
 }

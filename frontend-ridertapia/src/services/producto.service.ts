@@ -12,6 +12,7 @@ export interface ServicioProductos {
   crear(producto: ProductoPayload): Promise<Producto>;
   actualizar(id: number, producto: ProductoPayload): Promise<Producto>;
   eliminar(id: number): Promise<void>;
+  fijarStock(id: number, stock: number): Promise<Producto>;
   subirImagen(archivo: File): Promise<string>;
 }
 
@@ -92,6 +93,10 @@ const ProductoLocalService: ServicioProductos = {
 
   async eliminar(id: number): Promise<void> {
     guardar(leer().filter((p) => p.idProducto !== id));
+  },
+
+  async fijarStock(id: number, stock: number): Promise<Producto> {
+    return this.actualizar(id, { ...(await this.obtener(id)), stockDisponible: stock });
   },
 
   // Sin backend la imagen queda dentro del producto

@@ -204,4 +204,24 @@ class PedidoControllerTest {
         mockMvc.perform(delete("/api/v1/pedidos/1"))
                 .andExpect(status().isConflict());
     }
+
+    @Test
+    void obtenerPorCliente() throws Exception {
+        when(pedidoService.findByRutCliente("12345678-5")).thenReturn(List.of(pedido));
+
+        mockMvc.perform(get("/api/v1/pedidos/cliente/12345678-5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.pedidoList", hasSize(1)))
+                .andExpect(jsonPath("$._embedded.pedidoList[0].rutCliente").value("12345678-5"))
+                .andExpect(jsonPath("$._links.self.href").exists());
+    }
+
+    @Test
+    void obtenerPorClienteSinPedidos() throws Exception {
+        when(pedidoService.findByRutCliente("22222222-2")).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/pedidos/cliente/22222222-2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded").doesNotExist());
+    }
 }

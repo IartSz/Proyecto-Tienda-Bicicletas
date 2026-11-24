@@ -35,7 +35,25 @@ Credenciales de MySQL: variables `DB_USER` (por defecto `root`) y `DB_PASSWORD` 
 | ms-servicio-tecnico | `tipos-servicio/**`, `bicicletas/**`, `solicitudes-servicio/**`, `fotos-solicitud/**`, `ordenes-trabajo/**`, `historial-estados-orden/**`, `repuestos-utilizados/**`, `notificaciones-taller/**`, `calificaciones-servicio/**` |
 | ms-proveedores | `proveedores/**`, `productos-proveedor/**`, `ordenes-compra/**`, `detalles-orden-compra/**`, `recepciones-compra/**`, `detalles-recepcion/**` |
 
-CORS habilitado para `http://localhost:5500` y `http://127.0.0.1:5500`.
+CORS habilitado para `http://localhost:5173` y `http://127.0.0.1:5173` (frontend React).
+
+## Seguridad (JWT)
+
+- `POST /api/v1/usuarios/login` devuelve `{ token, expiraEn, usuario }`. El token (HS256, 8 horas) lleva `sub` = email, `rut` y `rol`.
+- Cada petición protegida envía `Authorization: Bearer <token>`. El gateway lo valida con Spring Security antes de enrutar.
+- El secreto se define con la variable `JWT_SECRETO` (mínimo 32 caracteres), igual en ms-usuario y ms-gateway. Si no existe, se usa el de desarrollo.
+- El gateway envía a los microservicios `X-Usuario-Rut` y `X-Usuario-Rol` sacados del token (las que mande el navegador se descartan). ms-usuario las usa para que solo un ADMIN asigne roles.
+
+| Acceso | Rutas (`/api/v1/...`) |
+|---|---|
+| Público | `POST usuarios`, `POST usuarios/login`, `POST usuarios/recuperar-password`, `GET usuarios/buscar`; `GET` del catálogo (`productos`, `categorias`, `marcas`, `variantes`, `imagenes`, `especificaciones`, `ofertas`, `resenas`, `cupones`, `items-inventario`); compra como invitado (`POST visitantes`, `pedidos`, `detalles`, `historial-estados`, `movimientos`, pagos; `PUT items-inventario/{id}`; `carritos/**`, `items-carrito/**`); lectura de un pedido (`GET pedidos/{id}` y sus detalles, historial, avisos y pagos por `idPedido`) |
+| Con sesión, solo su RUT (o ADMIN) | `GET/PUT usuarios/{rut}`, `GET/PUT clientes/{rut}`, `GET pedidos/cliente/{rut}` |
+| Con sesión (CLIENTE o ADMIN) | `POST clientes`, `PUT pedidos/{id}`, `POST/PUT notificaciones`, `PUT` pagos |
+| Solo ADMIN | Todo lo demás: listas de usuarios, clientes, pedidos y movimientos, `PATCH usuarios/{rut}/estado`, escrituras del catálogo y subida de imágenes, reportes, proveedores, `DELETE` |
+
+Respuestas: sin token o con token vencido/adulterado → `401 { "mensaje": "Debes iniciar sesión." }`; rol sin permiso → `403 { "mensaje": "No tienes permiso para esta acción." }`.
+
+La seguridad vive en el gateway: los puertos de cada microservicio (9001-9015) no deben exponerse fuera del equipo.
 
 ## Comunicación entre servicios
 

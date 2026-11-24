@@ -17,7 +17,9 @@ export interface Cliente {
 }
 
 // Datos de la sesion iniciada
-export type Sesion = Omit<Usuario, 'password'> &Omit<Cliente, 'rutUsuario'>;
+export type Sesion = Omit<Usuario, 'password'> & Omit<Cliente, 'rutUsuario'> & {
+    token?: string; // JWT del backend (solo con VITE_USAR_API=true)
+};
 
 // Datos del formulario de registro
 export type RegistroPayload = Pick<Usuario, 'rutUsuario' | 'emailCliente' | 'password'> & Pick<Cliente, 'nombre' | 'apellido'>;

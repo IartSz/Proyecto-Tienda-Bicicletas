@@ -119,6 +119,7 @@ class UsuarioControllerIT {
         UsuarioUpdateRequest actualizado = new UsuarioUpdateRequest("carlos.lopez@example.com", "password423", "ADMIN");
 
         mockMvc.perform(put("/api/usuarios/12342313-5")
+                        .header("X-Usuario-Rol", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(actualizado)))
                 .andExpect(status().isOk())
@@ -171,8 +172,9 @@ class UsuarioControllerIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new LoginRequest("juan.perez@example.com", "password123"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.rutUsuario").value("12345678-5"))
-                .andExpect(jsonPath("$._links").exists());
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.usuario.rutUsuario").value("12345678-5"))
+                .andExpect(jsonPath("$.usuario.rol").value("CLIENTE"));
 
         mockMvc.perform(post("/api/usuarios/login")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -15,6 +15,11 @@ const CLIENTE = { rutUsuario: '12345678-5', nombre: 'Camila', apellido: 'Rojas',
 
 const DATOS = { rutUsuario: '12.345.678-5', emailCliente: 'Camila@Correo.cl', password: 'secreto12', nombre: 'Camila', apellido: 'Rojas' };
 
+// JWT de prueba que vence en el año 2100
+const TOKEN = ['e30', btoa(JSON.stringify({ exp: 4102444800 })), 'firma'].join('.');
+const LOGIN = { token: TOKEN, expiraEn: '2100-01-01T00:00:00Z', usuario: USUARIO };
+const CON_TOKEN = { headers: { Authorization: `Bearer ${TOKEN}` } };
+
 beforeEach(() => {
   localStorage.clear();
   get.mockReset();
@@ -23,14 +28,16 @@ beforeEach(() => {
 });
 
 describe('AuthApiService (modo backend)', () => {
-  it('registrar: crea la cuenta en ms-usuario con el RUT del backend y luego el perfil en ms-cliente', async () => {
-    post.mockImplementation(async (url: string) => ({ data: url === '/usuarios' ? USUARIO : CLIENTE }));
+  it('registrar: crea la cuenta, pide el token y crea el perfil en ms-cliente con ese token', async () => {
+    post.mockImplementation(async (url: string) => ({ data: url === '/usuarios' ? USUARIO : url === '/usuarios/login' ? LOGIN : CLIENTE }));
 
     const resultado = await AuthApiService.registrar(DATOS);
 
     expect(post.mock.calls[0]).toEqual(['/usuarios', { rutUsuario: '12345678-5', emailCliente: 'camila@correo.cl', password: 'secreto12', rol: 'CLIENTE' }]);
-    expect(post.mock.calls[1][0]).toBe('/clientes');
-    expect(resultado).toMatchObject({ ok: true, sesion: { rutUsuario: '12.345.678-5', nombre: 'Camila', rol: 'CLIENTE' } });
+    expect(post.mock.calls[1][0]).toBe('/usuarios/login');
+    expect(post.mock.calls[2][0]).toBe('/clientes');
+    expect(post.mock.calls[2][2]).toEqual(CON_TOKEN);
+    expect(resultado).toMatchObject({ ok: true, sesion: { rutUsuario: '12.345.678-5', nombre: 'Camila', rol: 'CLIENTE', token: TOKEN } });
   });
 
   it('registrar: un RUT repetido (409) se informa en el campo RUT', async () => {
@@ -55,14 +62,16 @@ describe('AuthApiService (modo backend)', () => {
     expect(await AuthApiService.iniciarSesion(USUARIO.emailCliente, 'secreto12')).toMatchObject({ ok: false, error: expect.stringContaining('desactivada') });
   });
 
-  it('iniciarSesion: guarda la sesion con los datos del perfil', async () => {
+  it('iniciarSesion: guarda la sesion con el token y los datos del perfil', async () => {
     get.mockImplementation(async (url: string) => ({ data: url.startsWith('/clientes') ? CLIENTE : USUARIO }));
-    post.mockResolvedValue({ data: USUARIO });
+    post.mockResolvedValue({ data: LOGIN });
 
     const resultado = await AuthApiService.iniciarSesion(USUARIO.emailCliente, 'secreto12');
 
-    expect(resultado).toMatchObject({ ok: true, sesion: { nombre: 'Camila', apellido: 'Rojas' } });
-    expect(JSON.parse(localStorage.getItem('usuario') ?? '{}')).toMatchObject({ emailCliente: USUARIO.emailCliente });
+    expect(resultado).toMatchObject({ ok: true, sesion: { nombre: 'Camila', apellido: 'Rojas', token: TOKEN } });
+    expect(JSON.parse(localStorage.getItem('usuario') ?? '{}')).toMatchObject({ emailCliente: USUARIO.emailCliente, token: TOKEN });
+    // El perfil se lee con el token recien emitido
+    expect(get).toHaveBeenCalledWith('/clientes/12345678-5', { params: undefined, headers: CON_TOKEN.headers });
   });
 
   it('actualizarPerfil: el RUT de la cuenta no se puede cambiar', async () => {

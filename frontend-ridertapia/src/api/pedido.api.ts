@@ -1,21 +1,22 @@
-import type { CanalVenta, DatosComprador, EstadoPedido, Pedido, PedidoPayload } from '../models/Pedido';
+import type { CanalVenta, DatosComprador, EstadoPedido, MedioPago, Pedido, PedidoPayload } from '../models/Pedido';
 import { ESTADOS_FINALES, ESTADOS_PEDIDO, ESTADOS_QUE_DEVUELVEN } from '../utils/estadosPedido';
 import type { ItemCarrito } from '../models/ItemCarrito';
 import ProductoService from '../services/producto.service';
 import InventarioService from '../services/inventario.service';
 import type { ServicioPedidos } from '../services/pedido.service';
 import { formatearRut, rutApi } from '../utils/validaciones';
-import { idEmpleadoActual, responsableActual } from '../services/sesion';
+import { idEmpleadoActual, leerSesion, responsableActual } from '../services/sesion';
 import apiClient from './cliente';
 import { obtenerLista } from './hal';
-import { eliminarPagos, mediosDePago, registrarPago, sincronizarPago } from './pago.api';
+import { eliminarPagos, mediosDePago, mediosDePedidos, registrarPago, sincronizarPago } from './pago.api';
 import { cerrarCarrito } from './carrito.api';
 import { nombreEmpleado } from './auth.api';
 import type {
   CanalVentaApi, ClienteApi, DatosVisitanteApi, DetallePedidoApi, HistorialEstadoApi, NotificacionApi, PedidoApi, UsuarioApi
 } from './tipos';
 
-// PedidoService contra ms-pedidos (+ ms-pagos, ms-usuario y ms-cliente para leer)
+// PedidoService contra ms-pedidos (+ ms-pagos, ms-usuario y ms-cliente para leer).
+// Cada rol lee solo lo que el gateway le permite
 
 const TIPO_AVISO = 'CAMBIO_ESTADO';
 
@@ -66,18 +67,20 @@ const comprador = (p: PedidoApi, usuarios: UsuarioApi[], clientes: ClienteApi[])
   return v ? { nombre: v.nombre, apellido: '', rut: '', email: v.correo, telefono: v.telefono ?? '' } : undefined;
 };
 
+// Lo que acompana a cada pedido
+interface Partes {
+  detalles: DetallePedidoApi[];
+  historial: HistorialEstadoApi[];
+  usuarios: UsuarioApi[];
+  clientes: ClienteApi[];
+  medios: Map<number, MedioPago>;
+  avisos: NotificacionApi[];
+}
+
 // Junta pedido + detalles + historial + pago + avisos en nuestro Pedido
-const listar = async (): Promise<Pedido[]> => {
-  const [pedidos, detalles, historial, productos, usuarios, clientes, medios, avisos] = await Promise.all([
-    obtenerLista<PedidoApi>('/pedidos'),
-    obtenerLista<DetallePedidoApi>('/detalles'),
-    obtenerLista<HistorialEstadoApi>('/historial-estados'),
-    ProductoService.listar(),
-    obtenerLista<UsuarioApi>('/usuarios'),
-    obtenerLista<ClienteApi>('/clientes'),
-    mediosDePago(),
-    obtenerLista<NotificacionApi>('/notificaciones')
-  ]);
+const armar = async (pedidos: PedidoApi[], partes: Partes): Promise<Pedido[]> => {
+  const { detalles, historial, usuarios, clientes, medios, avisos } = partes;
+  const productos = await ProductoService.listar();
 
   // Producto y talla de cada idVariante, para mostrar el nombre
   const porVariante = new Map<number, { idProducto: number; nombre: string; imagen?: string; variante?: string }>();
@@ -120,8 +123,57 @@ const listar = async (): Promise<Pedido[]> => {
   });
 };
 
+// Cuentas para mostrar compradores: el panel las ve todas; un cliente solo la suya
+const cuentasVisibles = async (): Promise<Pick<Partes, 'usuarios' | 'clientes'>> => {
+  const sesion = leerSesion();
+  if (sesion?.rol === 'ADMIN') {
+    const [usuarios, clientes] = await Promise.all([obtenerLista<UsuarioApi>('/usuarios'), obtenerLista<ClienteApi>('/clientes')]);
+    return { usuarios, clientes };
+  }
+  if (!sesion) return { usuarios: [], clientes: [] };
+  const rut = rutApi(sesion.rutUsuario);
+  return {
+    usuarios: [{ rutUsuario: rut, emailCliente: sesion.emailCliente, rol: sesion.rol, activo: true, fechaCreacion: null }],
+    clientes: [{ rutUsuario: rut, nombre: sesion.nombre, apellido: sesion.apellido, telefono: sesion.telefono, direccion: null, comuna: null }]
+  };
+};
+
+// Partes leidas pedido por pedido (cliente o invitado)
+const armarPorPedido = async (pedidos: PedidoApi[]): Promise<Pedido[]> => {
+  const ids = pedidos.map((p) => p.idPedido);
+  const porPedido = <T>(ruta: (id: number) => string) => Promise.all(ids.map((id) => obtenerLista<T>(ruta(id)))).then((l) => l.flat());
+  const [detalles, historial, avisos, medios, cuentas] = await Promise.all([
+    porPedido<DetallePedidoApi>((id) => `/detalles/pedido/${id}`),
+    porPedido<HistorialEstadoApi>((id) => `/historial-estados/pedido/${id}`),
+    porPedido<NotificacionApi>((id) => `/notificaciones/pedido/${id}`),
+    mediosDePedidos(ids),
+    cuentasVisibles()
+  ]);
+  return armar(pedidos, { detalles, historial, avisos, medios, ...cuentas });
+};
+
+// Panel: todos los pedidos. Cliente: solo los de su cuenta. Sin sesion: ninguno
+const listar = async (): Promise<Pedido[]> => {
+  const sesion = leerSesion();
+  if (!sesion) return [];
+  if (sesion.rol !== 'ADMIN') {
+    return armarPorPedido(await obtenerLista<PedidoApi>(`/pedidos/cliente/${rutApi(sesion.rutUsuario)}`));
+  }
+  const [pedidos, detalles, historial, medios, avisos, cuentas] = await Promise.all([
+    obtenerLista<PedidoApi>('/pedidos'),
+    obtenerLista<DetallePedidoApi>('/detalles'),
+    obtenerLista<HistorialEstadoApi>('/historial-estados'),
+    mediosDePago(),
+    obtenerLista<NotificacionApi>('/notificaciones'),
+    cuentasVisibles()
+  ]);
+  return armar(pedidos, { detalles, historial, medios, avisos, ...cuentas });
+};
+
+// Un pedido (tambien sirve al invitado recien comprado)
 const obtener = async (id: number): Promise<Pedido> => {
-  const pedido = (await listar()).find((p) => p.idPedido === id);
+  const { data } = await apiClient.get<PedidoApi>(`/pedidos/${id}`);
+  const [pedido] = await armarPorPedido([data]);
   if (!pedido) throw new Error('Pedido no encontrado.');
   return pedido;
 };

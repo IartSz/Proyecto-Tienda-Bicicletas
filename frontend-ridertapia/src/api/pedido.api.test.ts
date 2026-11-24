@@ -5,8 +5,8 @@ import PedidoApiService from './pedido.api';
 import { estadoPagoPara } from './pago.api';
 
 // MOCK 1: el cliente HTTP. No hay backend: cada "post" devuelve lo que devolveria el servidor.
-const { post } = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock('./cliente', () => ({ default: { post, get: vi.fn(), put: vi.fn(), delete: vi.fn() }, USAR_API: true }));
+const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
+vi.mock('./cliente', () => ({ default: { post, get, put: vi.fn(), delete: vi.fn() }, USAR_API: true }));
 
 // MOCK 2: el inventario (descuenta stock y anota el movimiento)
 const { mover } = vi.hoisted(() => ({ mover: vi.fn() }));
@@ -22,6 +22,9 @@ const ITEMS = [crearItem({ idProducto: 1, idVariante: 10, cantidad: 2, precioUni
 const llamadasA = (ruta: string) => (post.mock.calls as [string, Record<string, unknown>][]).filter(([url]) => url === ruta);
 
 beforeEach(() => {
+  localStorage.clear();
+  get.mockReset();
+  get.mockResolvedValue({ data: {} });
   post.mockReset();
   mover.mockReset();
   cerrarCarrito.mockReset();
@@ -106,5 +109,40 @@ describe('Estado del pago según el pedido', () => {
 
   it('otros cambios no tocan el pago', () => {
     expect(estadoPagoPara('APROBADO', 'EN_PREPARACION')).toBeNull();
+  });
+});
+
+describe('PedidoApiService.listar según quién tiene la sesión', () => {
+  const PEDIDO_API = {
+    idPedido: 5, numero: 'RT-000005', fechaCreacion: '2026-11-01T10:00:00', fechaExpiracion: null, estado: 'PAGADO', canal: 'WEB',
+    subtotal: 20000, descuento: 0, total: 20000, motivoAnulacion: null, rutCliente: '12345678-5', idCupon: null, idEmpleado: null, datosVisitante: null
+  };
+  const rutasPedidas = () => (get.mock.calls as [string][]).map(([url]) => url);
+
+  it('sin sesión no pide pedidos al backend', async () => {
+    expect(await PedidoApiService.listar()).toEqual([]);
+    expect(rutasPedidas().some((u) => u.startsWith('/pedidos'))).toBe(false);
+  });
+
+  it('un cliente solo pide los pedidos de su RUT y no las listas de cuentas', async () => {
+    localStorage.setItem('usuario', JSON.stringify({ ...COMPRADOR, rutUsuario: COMPRADOR.rut, emailCliente: COMPRADOR.email, rol: 'CLIENTE' }));
+    get.mockImplementation(async (url: string) => ({ data: url === '/pedidos/cliente/12345678-5' ? { _embedded: { pedidoList: [PEDIDO_API] } } : {} }));
+
+    const pedidos = await PedidoApiService.listar();
+
+    expect(rutasPedidas()).toContain('/pedidos/cliente/12345678-5');
+    expect(rutasPedidas()).not.toContain('/pedidos');
+    expect(rutasPedidas()).not.toContain('/usuarios');
+    expect(rutasPedidas()).not.toContain('/clientes');
+    expect(pedidos[0]).toMatchObject({ numero: 'RT-000005', cliente: { nombre: 'Camila', email: 'camila@correo.cl' } });
+  });
+
+  it('el administrador pide todos los pedidos', async () => {
+    localStorage.setItem('usuario', JSON.stringify({ rutUsuario: '11.111.111-1', emailCliente: 'admin@ridertapia.cl', rol: 'ADMIN', nombre: 'Administrador', apellido: 'Rider Tapia', telefono: null }));
+
+    await PedidoApiService.listar();
+
+    expect(rutasPedidas()).toContain('/pedidos');
+    expect(rutasPedidas()).toContain('/usuarios');
   });
 });

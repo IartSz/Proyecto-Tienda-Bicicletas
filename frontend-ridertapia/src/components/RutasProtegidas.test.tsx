@@ -52,11 +52,11 @@ describe('HU-9 Rutas de administrador (RutaAdmin)', () => {
     expect(screen.getByTestId('ubicacion')).toHaveTextContent('/login?volver=%2Fadmin');
   });
 
-  it('HU-9 CA1: un cliente no entra al panel', () => {
+  it('HU-9 CA2: un cliente con sesión no entra al panel y ve acceso denegado', () => {
     estado.sesion = CLIENTE;
     mostrar('/admin');
     expect(screen.queryByText('Panel de administración')).not.toBeInTheDocument();
-    expect(screen.getByText('Pantalla de login')).toBeInTheDocument();
+    expect(screen.getByText('No tienes acceso a esta sección')).toBeInTheDocument();
   });
 });
 

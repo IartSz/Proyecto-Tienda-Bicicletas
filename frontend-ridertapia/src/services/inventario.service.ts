@@ -9,7 +9,7 @@ export const InventarioService = {
   async mover(idProducto: number, tipo: TipoMovimiento, cantidad: number, usuario: string, detalle: string): Promise<Producto> {
     const producto = await ProductoService.obtener(idProducto);
     const stock = Math.max(0, (producto.stockDisponible ?? 0) + cantidad);
-    const actualizado = await ProductoService.actualizar(idProducto, { ...producto, stockDisponible: stock });
+    const actualizado = await ProductoService.fijarStock(idProducto, stock);
     await MovimientoService.registrar(actualizado, tipo, cantidad, usuario, detalle);
     return actualizado;
   },

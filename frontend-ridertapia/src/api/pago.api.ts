@@ -47,6 +47,16 @@ export const mediosDePago = async (): Promise<Map<number, MedioPago>> => {
   return mapa;
 };
 
+// Lo mismo pero solo para ciertos pedidos (cliente o invitado)
+export const mediosDePedidos = async (ids: number[]): Promise<Map<number, MedioPago>> => {
+  const mapa = new Map<number, MedioPago>();
+  await Promise.all(ids.flatMap((id) => MEDIOS.map(async (m) => {
+    const pagos = await obtenerLista<PagoApi>(`${RUTAS[m]}/idPedido/${id}`);
+    if (pagos.length > 0) mapa.set(id, m);
+  })));
+  return mapa;
+};
+
 // Estado del pago segun el nuevo estado del pedido (null = no cambia)
 export const estadoPagoPara = (pago: EstadoPagoApi, pedido: EstadoPedido): EstadoPagoApi | null => {
   if (pedido === 'PAGADO' && pago === 'PENDIENTE') return 'APROBADO';

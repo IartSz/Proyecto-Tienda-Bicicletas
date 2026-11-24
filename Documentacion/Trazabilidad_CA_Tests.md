@@ -65,6 +65,19 @@ Cada test se llama `HU-n CAm: ...` según `Historias_de_Usuario_Gherkin.md`.
 
 Tests de `reporte.service.test.ts` (ventas por período, más vendidos, historial de reportes) llevan el prefijo `Reportes:` porque el documento de HU no tiene una historia propia para ellos.
 
+## Sprint 12: autenticación JWT y acceso por rol
+
+| HU | CA | Criterio (resumen) | Test(s) | Tipo |
+|---|---|---|---|---|
+| HU-8 | CA1 | El login entrega un token que se guarda con la sesión y se usa para leer el perfil | `iniciarSesion: guarda la sesion con el token…`, `registrar: crea la cuenta, pide el token…` (`auth.api.test.ts`); `login_ok` (`UsuarioControllerTest`), `testIniciarSesion` (`UsuarioControllerIT`) | Positivo |
+| HU-8 | CA1 | La sesión persiste tras recargar mientras el token esté vigente; vencido o ilegible se descarta | `Sesión con token…` (`sesion.test.ts`) | Positivo / negativo |
+| HU-8 | CA1 | Cada petición lleva `Authorization: Bearer`; un 401 con token cierra la sesión; 403 o clave mala no | `Axios con JWT…` (`cliente.test.ts`) | Positivo / negativo |
+| HU-8 | CA1 | El token lleva email, RUT y rol, vence a las 8 h y otro secreto lo rechaza | `JwtServiceTest` (ms-usuario) | Positivo / negativo |
+| HU-9 | CA2 | Un cliente no entra al panel: ve acceso denegado | `HU-9 CA2: un cliente con sesión no entra al panel…` (`RutasProtegidas.test.tsx`) | Negativo |
+| HU-9 | CA2 | Backend: sin token 401, cliente en ruta de admin 403, admin pasa, token vencido o adulterado 401, catálogo y compra como invitado públicos | `SeguridadGatewayTest` (ms-gateway) | Positivo / negativo |
+| HU-21 | CA1 | Un cliente solo ve sus pedidos (`/pedidos/cliente/{rut}`); otro RUT → 403 | `PedidoApiService.listar según quién tiene la sesión` (`pedido.api.test.ts`), `obtenerPorCliente` (`PedidoControllerTest`), `pedidosDeOtroCliente_403` (`SeguridadGatewayTest`) | Positivo / negativo |
+| HU-3 | CA2 | Solo un administrador asigna roles (registro con rol ADMIN o cambio de rol sin ser admin → 403) | `guardarUsuario_adminSinPermiso`, `actualizarUsuario_rolSinPermiso`, `actualizarUsuario_mismoRol` (`UsuarioControllerTest`) | Negativo / positivo |
+
 ## Fuera de alcance (no hay código de frontend que probar todavía)
 - **HU-15 (cupones):** el frontend no tiene lógica de cupones; está en `ms-carrito` (backend).
 - **HU-4 (recuperar contraseña), HU-20 (boleta) y el resto de las HU del taller (HU-39 a HU-46):** no tienen lógica de frontend probada todavía.

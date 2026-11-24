@@ -48,6 +48,11 @@ public class PedidoService {
         return pedidoRepository.findByNumero(numero).orElse(null);
     }
 
+    // Pedidos hechos con la cuenta de un cliente
+    public List<Pedido> findByRutCliente(String rutCliente) {
+        return pedidoRepository.findByRutClienteIgnoreCase(rutCliente);
+    }
+
     public Pedido actualizarPedido(Long id, Pedido datos) {
         Pedido pedidoActual = pedidoRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Pedido no encontrado con id: " + id));

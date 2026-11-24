@@ -5,7 +5,7 @@ import { borrarSesion, guardarSesion, leerSesion } from '../services/sesion';
 import { CLAVE_MINIMA, formatearRut, limpiarRut, rutApi, telefonoApi } from '../utils/validaciones';
 import apiClient from './cliente';
 import { obtenerLista } from './hal';
-import type { CambioEstadoApi, ClienteApi, UsuarioApi } from './tipos';
+import type { CambioEstadoApi, ClienteApi, LoginApi, UsuarioApi } from './tipos';
 
 // AuthService contra ms-usuario (cuenta y clave) y ms-cliente (datos personales)
 
@@ -17,10 +17,13 @@ const mensajeHttp = (err: unknown): string =>
 
 const falla = (campo: CampoAuth, error: string, noExiste = false): ErrorAuth => ({ ok: false, error, campo, noExiste });
 
+// Cabecera con un token recien emitido (aun no esta en la sesion)
+const conToken = (token?: string) => (token ? { Authorization: `Bearer ${token}` } : undefined);
+
 // GET que devuelve undefined si el backend responde 404
-const buscar = async <T>(ruta: string, params?: Record<string, string>): Promise<T | undefined> => {
+const buscar = async <T>(ruta: string, params?: Record<string, string>, token?: string): Promise<T | undefined> => {
   try {
-    const { data } = await apiClient.get<T>(ruta, { params });
+    const { data } = await apiClient.get<T>(ruta, { params, headers: conToken(token) });
     return data;
   } catch (err) {
     if (estadoHttp(err) === 404) return undefined;
@@ -30,10 +33,10 @@ const buscar = async <T>(ruta: string, params?: Record<string, string>): Promise
 
 const usuarioPorCorreo = (correo: string) => buscar<UsuarioApi>('/usuarios/buscar', { email: correo.trim().toLowerCase() });
 const usuarioPorRut = (rut: string) => buscar<UsuarioApi>(`/usuarios/${rutApi(rut)}`);
-const clientePorRut = (rut: string) => buscar<ClienteApi>(`/clientes/${rutApi(rut)}`);
+const clientePorRut = (rut: string, token?: string) => buscar<ClienteApi>(`/clientes/${rutApi(rut)}`, undefined, token);
 
 // El admin no tiene perfil en ms-cliente
-const aSesion = (u: UsuarioApi, c?: ClienteApi): Sesion => ({
+const aSesion = (u: UsuarioApi, c?: ClienteApi, token?: string): Sesion => ({
   rutUsuario: formatearRut(u.rutUsuario),
   emailCliente: u.emailCliente,
   rol: u.rol,
@@ -41,17 +44,19 @@ const aSesion = (u: UsuarioApi, c?: ClienteApi): Sesion => ({
   apellido: c?.apellido ?? (u.rol === 'ADMIN' ? 'Rider Tapia' : ''),
   telefono: c?.telefono ?? null,
   activo: u.activo,
-  fechaCreacion: u.fechaCreacion ?? undefined
+  fechaCreacion: u.fechaCreacion ?? undefined,
+  ...(token ? { token } : {})
 });
 
-const conPerfil = async (u: UsuarioApi): Promise<Sesion> =>
-  aSesion(u, u.rol === 'CLIENTE' ? await clientePorRut(u.rutUsuario) : undefined);
+// Sin token propio usa el de la sesion (panel)
+const conPerfil = async (u: UsuarioApi, token?: string): Promise<Sesion> =>
+  aSesion(u, u.rol === 'CLIENTE' ? await clientePorRut(u.rutUsuario, token) : undefined, token);
 
-// La clave se comprueba con el login del backend
-const claveCorrecta = async (correo: string, password: string): Promise<'ok' | 'mala' | 'inactiva'> => {
+// El login del backend valida la clave y entrega el token
+const pedirToken = async (correo: string, password: string): Promise<LoginApi | 'mala' | 'inactiva'> => {
   try {
-    await apiClient.post('/usuarios/login', { emailCliente: correo, password });
-    return 'ok';
+    const { data } = await apiClient.post<LoginApi>('/usuarios/login', { emailCliente: correo, password });
+    return data;
   } catch (err) {
     if (estadoHttp(err) === 401) return 'mala';
     if (estadoHttp(err) === 403) return 'inactiva';
@@ -87,7 +92,7 @@ const AuthApiService: ServicioAuth = {
     return (await usuarioPorCorreo(correo))?.activo ?? true;
   },
 
-  // Crea la cuenta y luego el perfil del cliente
+  // Crea la cuenta, entra con ella y crea el perfil del cliente
   async registrar(datos) {
     const rut = rutApi(datos.rutUsuario);
     let usuario: UsuarioApi;
@@ -110,6 +115,9 @@ const AuthApiService: ServicioAuth = {
       throw err;
     }
 
+    const login = await pedirToken(usuario.emailCliente, datos.password);
+    if (typeof login === 'string') return falla('password', 'No se pudo iniciar sesión con la cuenta nueva.');
+
     const { data: cliente } = await apiClient.post<ClienteApi>('/clientes', {
       rutUsuario: rut,
       nombre: datos.nombre.trim(),
@@ -117,8 +125,8 @@ const AuthApiService: ServicioAuth = {
       telefono: null,
       direccion: null,
       comuna: null
-    });
-    const sesion = aSesion(usuario, cliente);
+    }, { headers: conToken(login.token) });
+    const sesion = aSesion(login.usuario, cliente, login.token);
     guardarSesion(sesion);
     return { ok: true, sesion };
   },
@@ -131,11 +139,11 @@ const AuthApiService: ServicioAuth = {
         ? 'Esa cuenta no es de administrador.'
         : 'Esa cuenta es de administrador: usa la pestaña Administrador.');
     }
-    const clave = await claveCorrecta(u.emailCliente, password);
-    if (clave === 'mala') return falla('password', 'Contraseña incorrecta.');
-    if (clave === 'inactiva') return falla('emailCliente', 'Tu cuenta está desactivada. Contáctanos para más información.');
+    const login = await pedirToken(u.emailCliente, password);
+    if (login === 'mala') return falla('password', 'Contraseña incorrecta.');
+    if (login === 'inactiva') return falla('emailCliente', 'Tu cuenta está desactivada. Contáctanos para más información.');
 
-    const sesion = await conPerfil(u);
+    const sesion = await conPerfil(login.usuario, login.token);
     guardarSesion(sesion);
     return { ok: true, sesion };
   },
@@ -183,18 +191,20 @@ const AuthApiService: ServicioAuth = {
       ? await apiClient.put<ClienteApi>(`/clientes/${u.rutUsuario}`, cuerpo)
       : await apiClient.post<ClienteApi>('/clientes', { rutUsuario: u.rutUsuario, ...cuerpo });
 
-    const sesion = aSesion(usuario, cliente);
-    if (leerSesion()?.emailCliente === u.emailCliente) guardarSesion(sesion);
+    // Si es la propia cuenta, conserva el token de la sesion
+    const propia = leerSesion();
+    const sesion = aSesion(usuario, cliente, propia?.emailCliente === u.emailCliente ? propia.token : undefined);
+    if (propia?.emailCliente === u.emailCliente) guardarSesion(sesion);
     return { ok: true, sesion };
   },
 
   async cambiarPassword(correo, actual, nueva) {
     const u = await usuarioPorCorreo(correo);
     if (!u) return falla('emailCliente', 'No se encontró la cuenta.');
-    if (await claveCorrecta(u.emailCliente, actual) !== 'ok') return falla('password', 'La contraseña actual no es correcta.');
+    if (typeof await pedirToken(u.emailCliente, actual) === 'string') return falla('password', 'La contraseña actual no es correcta.');
     if (nueva.length < CLAVE_MINIMA) return falla('password', `La nueva contraseña debe tener al menos ${CLAVE_MINIMA} caracteres.`);
     await apiClient.put(`/usuarios/${u.rutUsuario}`, { emailCliente: u.emailCliente, password: nueva });
-    return { ok: true, sesion: await conPerfil(u) };
+    return { ok: true, sesion: await conPerfil(u, leerSesion()?.token) };
   }
 };
 

@@ -71,6 +71,11 @@ const Login = () => {
         <Link to="/" className="auth-brand d-block mb-1">RIDER TAPIA <span>BIKER</span></Link>
         <p className="text-center text-muted mb-4" style={{ fontSize: '.9rem' }}>Ingresa a tu cuenta</p>
 
+        {params.get('expirada') && !sesion && (
+          <div className="alert alert-warning small text-center">
+            <i className="bi bi-clock-history me-1"></i>Tu sesión expiró. Vuelve a iniciar sesión para continuar.
+          </div>
+        )}
         {volver === '/checkout' && (
           <div className="alert alert-light border small text-center">
             Inicia sesión para continuar tu compra, o <Link to="/checkout">sigue como invitado</Link>.

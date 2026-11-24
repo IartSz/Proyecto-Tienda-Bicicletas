@@ -5,12 +5,15 @@ import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
 
 import cl.ridertapia.usuarioservice.dto.EstadoRequest;
 import cl.ridertapia.usuarioservice.dto.LoginRequest;
+import cl.ridertapia.usuarioservice.dto.LoginResponse;
 import cl.ridertapia.usuarioservice.dto.RecuperarPasswordRequest;
 import cl.ridertapia.usuarioservice.dto.UsuarioRequest;
 import cl.ridertapia.usuarioservice.dto.UsuarioResponse;
 import cl.ridertapia.usuarioservice.dto.UsuarioUpdateRequest;
+import cl.ridertapia.usuarioservice.exception.ApiException;
 import cl.ridertapia.usuarioservice.model.CambioEstadoUsuario;
 import cl.ridertapia.usuarioservice.service.EstadoUsuarioService;
+import cl.ridertapia.usuarioservice.service.JwtService;
 import cl.ridertapia.usuarioservice.service.UsuarioService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -30,6 +33,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,7 +45,11 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Usuarios", description = "Gestión de cuentas de acceso (clientes y personal interno)")
 public class UsuarioController {
 
+    // Rol de quien llama, lo agrega el gateway desde el token
+    static final String CABECERA_ROL = "X-Usuario-Rol";
+
     private final UsuarioService usuarioService;
+    private final JwtService jwtService;
     private final EstadoUsuarioService estadoUsuarioService;
     private final UsuarioModelAssembler assembler;
 
@@ -49,9 +57,14 @@ public class UsuarioController {
             description = "Si no se indica rol, se crea como CLIENTE. La contraseña se guarda cifrada.")
     @ApiResponse(responseCode = "201", description = "Usuario creado")
     @ApiResponse(responseCode = "400", description = "Datos inválidos o RUT con dígito verificador incorrecto")
+    @ApiResponse(responseCode = "403", description = "Solo un administrador puede crear cuentas ADMIN")
     @ApiResponse(responseCode = "409", description = "Ya existe un usuario con ese RUT o email")
     @PostMapping
-    public ResponseEntity<EntityModel<UsuarioResponse>> guardarUsuario(@Valid @RequestBody UsuarioRequest request) {
+    public ResponseEntity<EntityModel<UsuarioResponse>> guardarUsuario(@Valid @RequestBody UsuarioRequest request,
+                                                                       @RequestHeader(value = CABECERA_ROL, required = false) String rolSolicitante) {
+        if ("ADMIN".equals(request.rol())) {
+            exigirAdmin(rolSolicitante);
+        }
         EntityModel<UsuarioResponse> modelo = assembler.toModel(usuarioService.guardarUsuario(request));
         return ResponseEntity.created(modelo.getRequiredLink("self").toUri()).body(modelo);
     }
@@ -89,10 +102,15 @@ public class UsuarioController {
             description = "La contraseña y el rol son opcionales: si no se envían, se mantienen.")
     @ApiResponse(responseCode = "200", description = "Usuario actualizado")
     @ApiResponse(responseCode = "404", description = "No existe un usuario con ese RUT")
+    @ApiResponse(responseCode = "403", description = "Solo un administrador puede cambiar el rol")
     @ApiResponse(responseCode = "409", description = "El email ya pertenece a otro usuario")
     @PutMapping("/{rut}")
     public EntityModel<UsuarioResponse> actualizarUsuario(@PathVariable String rut,
-                                                          @Valid @RequestBody UsuarioUpdateRequest request) {
+                                                          @Valid @RequestBody UsuarioUpdateRequest request,
+                                                          @RequestHeader(value = CABECERA_ROL, required = false) String rolSolicitante) {
+        if (request.rol() != null && !request.rol().equals(usuarioService.findByRut(rut).rol())) {
+            exigirAdmin(rolSolicitante);
+        }
         return assembler.toModel(usuarioService.actualizarUsuario(rut, request));
     }
 
@@ -115,13 +133,13 @@ public class UsuarioController {
                 linkTo(methodOn(UsuarioController.class).listarCambiosEstado()).withSelfRel());
     }
 
-    @Operation(summary = "Iniciar sesión")
+    @Operation(summary = "Iniciar sesión", description = "Devuelve el token JWT que se envía como Authorization: Bearer.")
     @ApiResponse(responseCode = "200", description = "Credenciales correctas")
     @ApiResponse(responseCode = "401", description = "Email o contraseña incorrectos")
     @ApiResponse(responseCode = "403", description = "La cuenta está desactivada")
     @PostMapping("/login")
-    public EntityModel<UsuarioResponse> iniciarSesion(@Valid @RequestBody LoginRequest request) {
-        return assembler.toModel(usuarioService.iniciarSesion(request));
+    public LoginResponse iniciarSesion(@Valid @RequestBody LoginRequest request) {
+        return jwtService.generar(usuarioService.iniciarSesion(request));
     }
 
     @Operation(summary = "Recuperar contraseña",
@@ -132,5 +150,12 @@ public class UsuarioController {
     public Map<String, String> recuperarPassword(@Valid @RequestBody RecuperarPasswordRequest request) {
         usuarioService.recuperarPassword(request);
         return Map.of("mensaje", "Contraseña actualizada correctamente");
+    }
+
+    // Crear cuentas ADMIN o cambiar roles solo lo hace un administrador
+    private void exigirAdmin(String rolSolicitante) {
+        if (!"ADMIN".equals(rolSolicitante)) {
+            throw ApiException.prohibido("Solo un administrador puede asignar roles");
+        }
     }
 }

@@ -17,6 +17,8 @@ export interface ServicioPedidos {
   actualizar(id: number, pedido: PedidoPayload): Promise<Pedido>;
   eliminar(id: number): Promise<void>;
   cambiarEstado(id: number, estado: EstadoPedido, nota: string): Promise<Pedido>;
+  // El cliente ya vio los cambios (no toca el pedido)
+  marcarVisto(id: number): Promise<void>;
   // Pedidos de ejemplo: solo existen en modo local
   agregarVarios(nuevos: PedidoPayload[]): Promise<void>;
   eliminarDemo(): Promise<void>;
@@ -141,6 +143,14 @@ const PedidoLocalService: ServicioPedidos = {
       }
     }
     return actualizado;
+  },
+
+  async marcarVisto(id: number): Promise<void> {
+    const lista = leer();
+    const indice = lista.findIndex((p) => p.idPedido === id);
+    if (indice === -1) throw new Error('Pedido no encontrado.');
+    lista[indice] = { ...lista[indice], novedad: false };
+    guardar(lista);
   },
 
   // Agrega pedidos tal cual, sin tocar el stock (ventas de ejemplo)

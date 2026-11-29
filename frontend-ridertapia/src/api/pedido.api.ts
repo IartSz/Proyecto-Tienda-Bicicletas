@@ -220,7 +220,8 @@ export const PedidoApiService: ServicioPedidos = {
   listar,
   obtener,
 
-  // Orden: visitante (solo invitados), pedido, detalles, historial, pago y stock
+  // Orden: visitante (solo invitados), pedido, detalles, historial y pago.
+  // El stock lo descuenta ms-pedidos al guardar cada detalle
   async crear(pedido: PedidoPayload): Promise<Pedido> {
     const items = pedido.items ?? [];
     if (items.some((i) => !i.idVariante)) {
@@ -251,10 +252,6 @@ export const PedidoApiService: ServicioPedidos = {
     }
     await registrarEstado(idPedido, null, pedido.estado, pedido.historial?.[0]?.nota ?? '', null);
     if (pedido.medioPago) await registrarPago(idPedido, pedido.medioPago, pedido.total, pedido.ultimosDigitosTarjeta);
-
-    for (const [idProducto, cantidad] of unidadesPorProducto(items)) {
-      await InventarioService.mover(idProducto, 'VENTA', -cantidad, 'Sistema', `Pedido ${pedido.numero}`);
-    }
     await cerrarCarrito();
 
     return {
@@ -300,6 +297,11 @@ export const PedidoApiService: ServicioPedidos = {
       }
     }
     return obtener(id);
+  },
+
+  // Solo marca los avisos: el cliente no puede editar el pedido
+  async marcarVisto(id: number): Promise<void> {
+    await marcarAvisosVistos(id);
   },
 
   async agregarVarios(): Promise<void> {

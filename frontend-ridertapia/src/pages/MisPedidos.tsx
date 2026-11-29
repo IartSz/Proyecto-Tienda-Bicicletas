@@ -61,7 +61,7 @@ const MisPedidos = () => {
         if (!activo || conNovedad.length === 0) return;
         setNuevos(conNovedad.map((p) => p.idPedido));
         for (const pedido of conNovedad) {
-          await PedidoService.actualizar(pedido.idPedido, { ...pedido, novedad: false });
+          await PedidoService.marcarVisto(pedido.idPedido);
         }
       })
       .catch((err: unknown) => console.error(err));

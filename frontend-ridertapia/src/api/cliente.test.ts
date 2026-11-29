@@ -1,16 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AxiosAdapter } from 'axios';
+import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import apiClient from './cliente';
 import { CLAVE_SESION, EVENTO_SESION } from '../services/sesion';
 
-// Sin red: el adaptador responde con el codigo indicado y devuelve las cabeceras enviadas
-const responder = (status: number): AxiosAdapter => async (config) => ({
-  data: { authorization: config.headers.Authorization ?? null },
-  status,
-  statusText: '',
-  headers: {},
-  config
-});
+// Sin red: el adaptador responde con el codigo indicado y devuelve las cabeceras enviadas.
+// Un adaptador propio debe rechazar los 4xx/5xx (axios solo lo hace en los suyos)
+const responder = (status: number): AxiosAdapter => async (config) => {
+  const respuesta: AxiosResponse = {
+    data: { authorization: config.headers.Authorization ?? null },
+    status,
+    statusText: '',
+    headers: {},
+    config
+  };
+  if (status >= 400) {
+    throw new AxiosError(`Request failed with status code ${status}`, AxiosError.ERR_BAD_REQUEST, config, null, respuesta);
+  }
+  return respuesta;
+};
 
 const TOKEN = ['e30', btoa(JSON.stringify({ exp: 4102444800 })), 'firma'].join('.');
 const SESION = { rutUsuario: '12.345.678-5', emailCliente: 'camila@correo.cl', rol: 'CLIENTE', nombre: 'Camila', apellido: 'Rojas', telefono: null, token: TOKEN };

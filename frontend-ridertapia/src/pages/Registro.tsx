@@ -33,7 +33,9 @@ const initialState: RegistroFormState = {
 const CAMPO_FORM: Record<CampoAuth, keyof RegistroFormState> = {
   emailCliente: 'email',
   rutUsuario: 'rut',
-  password: 'password'
+  password: 'password',
+  // El registro no elige rol: un error de rol se muestra en el correo
+  rol: 'email'
 };
 
 const validar = (form: RegistroFormState): Errores => {

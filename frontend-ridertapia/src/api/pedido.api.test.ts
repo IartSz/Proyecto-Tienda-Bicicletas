@@ -8,7 +8,7 @@ import { estadoPagoPara } from './pago.api';
 const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
 vi.mock('./cliente', () => ({ default: { post, get, put: vi.fn(), delete: vi.fn() }, USAR_API: true }));
 
-// MOCK 2: el inventario (solo para comprobar que la compra no lo usa)
+// MOCK 2: el inventario (descuenta stock y anota el movimiento)
 const { mover } = vi.hoisted(() => ({ mover: vi.fn() }));
 vi.mock('../services/inventario.service', () => ({ default: { mover } }));
 
@@ -79,10 +79,9 @@ describe('PedidoApiService.crear (modo backend)', () => {
     expect(llamadasA('/pagos-presenciales')[0][1]).toMatchObject({ idPedido: 42, estado: 'PENDIENTE', medioPago: 'EFECTIVO' });
   });
 
-  it('no toca el stock (lo descuenta ms-pedidos) y cierra el carrito', async () => {
+  it('descuenta el stock con un movimiento de venta y cierra el carrito', async () => {
     await PedidoApiService.crear(armarPedido(ITEMS, COMPRADOR, 'TARJETA'));
-    expect(mover).not.toHaveBeenCalled();
-    expect(llamadasA('/movimientos')).toHaveLength(0);
+    expect(mover).toHaveBeenCalledWith(1, 'VENTA', -2, 'Sistema', expect.stringContaining('Pedido RT-'));
     expect(cerrarCarrito).toHaveBeenCalled();
   });
 

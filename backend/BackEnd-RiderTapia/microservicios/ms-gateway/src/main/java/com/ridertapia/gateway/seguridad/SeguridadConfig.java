@@ -7,6 +7,9 @@ import java.util.List;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationResult;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -136,7 +139,7 @@ public class SeguridadConfig {
     }
 
     // El {rut} de la ruta debe ser el del token, salvo que sea ADMIN
-    private Mono<AuthorizationDecision> propioOAdmin(Mono<Authentication> autenticacion, AuthorizationContext contexto) {
+    private Mono<AuthorizationResult> propioOAdmin(Mono<Authentication> autenticacion, AuthorizationContext contexto) {
         Object rut = contexto.getVariables().get("rut");
         return autenticacion
                 .filter(Authentication::isAuthenticated)
@@ -144,7 +147,7 @@ public class SeguridadConfig {
                 .map(JwtAuthenticationToken.class::cast)
                 .map(token -> ADMIN.equals(token.getToken().getClaimAsString("rol"))
                         || (rut != null && rut.toString().equalsIgnoreCase(token.getToken().getClaimAsString("rut"))))
-                .map(AuthorizationDecision::new)
+                .<AuthorizationResult>map(AuthorizationDecision::new)
                 .defaultIfEmpty(new AuthorizationDecision(false));
     }
 

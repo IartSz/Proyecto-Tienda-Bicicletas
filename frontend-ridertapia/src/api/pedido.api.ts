@@ -220,8 +220,8 @@ export const PedidoApiService: ServicioPedidos = {
   listar,
   obtener,
 
-  // Orden: visitante (solo invitados), pedido, detalles, historial y pago.
-  // El stock lo descuenta ms-pedidos al guardar cada detalle
+  // Orden: visitante (solo invitados), pedido, detalles, stock, historial y pago.
+  // El stock se descuenta aqui en ms-inventario (igual que se devuelve al cancelar)
   async crear(pedido: PedidoPayload): Promise<Pedido> {
     const items = pedido.items ?? [];
     if (items.some((i) => !i.idVariante)) {
@@ -249,6 +249,10 @@ export const PedidoApiService: ServicioPedidos = {
         subtotal: item.precioUnitario * item.cantidad,
         pedido: { idPedido }
       });
+    }
+    // Descuenta el stock y deja el movimiento de venta
+    for (const [idProducto, cantidad] of unidadesPorProducto(items)) {
+      await InventarioService.mover(idProducto, 'VENTA', -cantidad, 'Sistema', `Pedido ${pedido.numero}`);
     }
     await registrarEstado(idPedido, null, pedido.estado, pedido.historial?.[0]?.nota ?? '', null);
     if (pedido.medioPago) await registrarPago(idPedido, pedido.medioPago, pedido.total, pedido.ultimosDigitosTarjeta);
